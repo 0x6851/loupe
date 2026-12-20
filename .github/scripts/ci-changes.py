@@ -48,6 +48,7 @@ RULES = [
     ("checks/fixtures/**", RUST, "Rust"),
     ("oracle/**", RUST, "original app"),
     ("checks/scripts/fixtures.ts", RUST, "generated inputs"),
+    ("checks/scripts/package-macos.sh", RUST, "macOS packaging"),
     # The parity scripts, the harnesses, and the Linux installer the installer parity check runs.
     ("checks/**", GATES, "checks"),
     ("install.sh", GATES, "Linux installer"),
@@ -135,6 +136,7 @@ def self_test():
         "checks/fixtures/golden/demo.json": RUST,
         "oracle/src/view.ts": RUST,
         "checks/scripts/fixtures.ts": RUST,
+        "checks/scripts/package-macos.sh": RUST,
         "checks/scripts/terminal-parity.ts": GATES,
         "checks/scripts/ci.sh": ALL,
         "checks/asks-count/src/main.rs": GATES,

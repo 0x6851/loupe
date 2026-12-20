@@ -29,9 +29,9 @@ bar.
 | | |
 | --- | --- |
 | **Linux**, x86-64 and ARM | Supported. Linux archives are built on Ubuntu 22.04. See `BUILD-INFO` for the required glibc version. |
-| **macOS** 11 or later, Apple silicon and Intel | Preview. It runs, but there's no installer or menu bar item yet |
+| **macOS** 11 or later, Apple silicon and Intel | Preview. The dashboard (`loupe-term`) and menu bar watcher (`Loupe.app` / `loupe --menubar`), with Focus-respecting needs-you notifications. No installer yet |
 | **Windows** 10 or 11, x86-64 and ARM | Preview. The dashboard and a system tray watcher (`loupe --tray`), with a PowerShell installer. Tested on GitHub's Windows runners; only the original tray prototype has run on a Windows desktop so far |
-| **Bar widget / system tray** | Bar widget on Omarchy; system tray watcher on Windows |
+| **Bar widget / menu bar / tray** | Bar widget on Omarchy; menu bar app (`Loupe.app`) on macOS; system tray watcher on Windows |
 | **Terminals** | Anything with 256 colors or better. Checked in foot, kitty, Alacritty, Ghostty, WezTerm, VTE terminals and tmux |
 | **T3 Code** | The desktop app, on the same machine |
 
@@ -68,7 +68,9 @@ curl -fLO "https://github.com/0xBreadguy/loupe/releases/download/v$v/$f.tar.gz" 
   "$f/loupe-term" --demo
 ```
 
-Drop `--demo` to see your own agents.
+Drop `--demo` to see your own agents, or open `"$f/Loupe.app"` (or run
+`"$f/loupe-term" --menubar`) for the macOS menu bar watcher and Focus-respecting
+"Needs you" notifications.
 
 Windows (preview): download the zip for your machine, check it against
 `SHA256SUMS`, and run `install.ps1` from the unpacked folder. The steps are
@@ -145,9 +147,11 @@ removing are all in [docs/install.md](docs/install.md).
   diagnose a slow trace, or optimize your top failing/slow commands. Press `M`
   on Live to nudge a stalled thread or queue a quick reply over SSH. Always
   asks first, never touches `--demo` or `--db`.
-- **A bar widget** on Omarchy and a **system tray watcher** on Windows (`loupe --tray`):
-  live state and counts at a glance, a card of who's doing what when you click it,
-  and Windows notifications when an agent starts needing you (`--calm` turns them off).
+- **A bar widget** on Omarchy, a **menu bar app** on macOS (`Loupe.app` /
+  `loupe --menubar`), and a **system tray watcher** on Windows (`loupe --tray`):
+  live state and counts at a glance, a menu or card of who's doing what when
+  you click it, and native notifications when an agent starts needing you
+  (respecting Do Not Disturb / Focus; `--calm` turns them off).
 
 ![The Omarchy bar widget card, with demo data](preview.png)
 

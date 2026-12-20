@@ -6,7 +6,7 @@ This file covers four jobs: installing it for someone, using its output to answe
 
 ## Installing it for someone
 
-T3 Code's desktop app must be on the same machine, because the dashboard reads its database. It runs on Linux. Windows 10 and 11 have a preview with an installer (below): say that it is a preview, tested on GitHub's Windows runners but not yet on a Windows desktop. For macOS there is a preview build with no installer: follow [docs/install.md](docs/install.md#macos-preview) (download, unpack, run `./loupe-term --demo`, and copy the program onto `PATH` only if the person wants to keep it), and say that it is a preview.
+T3 Code's desktop app must be on the same machine, because the dashboard reads its database. It runs on Linux. Windows 10 and 11 have a preview with an installer (below): say that it is a preview, tested on GitHub's Windows runners but not yet on a Windows desktop. For macOS there is a preview build with the terminal dashboard (`loupe-term`) and menu bar app (`Loupe.app`) and no installer: follow [docs/install.md](docs/install.md#macos-preview) (download, unpack, run `./loupe-term --demo`, open `Loupe.app` or copy them into place only if the person wants to keep them), and say that it is a preview.
 
 **With a release archive.** No toolchain is needed. The [releases page](https://github.com/0xBreadguy/loupe/releases/latest) has one archive for x86-64 and one for ARM, and a `SHA256SUMS` file listing all release archives. Check the page for the newest version and use its number for `v`.
 
@@ -77,6 +77,7 @@ crates/core/    the product without a screen: model, read-only T3 reader, demo, 
                 command line, waiting-transition notifications, and the dashboard composed into a grid of cells
 crates/term/    the terminal presenter; this is the installed program
 crates/tray/    the Windows system tray front end (`loupe-tray.exe`) and its icon set
+crates/menubar/ the macOS menu bar front end (`Loupe.app` / `loupe-menubar`) and its `.icns` icon
 themes/         the built-in color themes, compiled in (crates/core/src/theme.rs reads them)
 oracle/         the original TypeScript app, kept as the reference. Do not edit it to make
                 a check pass

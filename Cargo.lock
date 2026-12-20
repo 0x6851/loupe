@@ -148,6 +148,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "loupe-menubar"
+version = "1.9.0"
+dependencies = [
+ "cc",
+ "libc",
+ "loupe-core",
+]
+
+[[package]]
 name = "loupe-term"
 version = "1.9.0"
 dependencies = [

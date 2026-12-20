@@ -40,6 +40,87 @@ pub(crate) fn user_id() -> u32 {
     unsafe { libc::getuid() }
 }
 
+/// Launch the macOS menu bar companion (`Loupe.app`, or a sibling `loupe-menubar` binary
+/// in a source build) detached so the calling terminal returns immediately.
+///
+/// Uses `/usr/bin/open` only, keeping `loupe-term` linked solely against `/usr/lib/*.dylib`.
+#[cfg(target_os = "macos")]
+pub fn spawn_menubar(db: Option<&std::path::Path>, interval: f64, calm: bool) -> io::Result<()> {
+    use std::ffi::OsString;
+    use std::os::unix::process::CommandExt;
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
+
+    let mut extra_args: Vec<OsString> = Vec::new();
+    if let Some(path) = db {
+        extra_args.push(OsString::from("--db"));
+        extra_args.push(path.as_os_str().to_owned());
+    }
+    if (interval - 2.0).abs() > f64::EPSILON {
+        extra_args.push(OsString::from("--interval"));
+        extra_args.push(OsString::from(interval.to_string()));
+    }
+    if calm {
+        extra_args.push(OsString::from("--calm"));
+    }
+
+    let exe = std::env::current_exe().ok();
+    let canonical_exe = exe.as_deref().and_then(|p| std::fs::canonicalize(p).ok());
+    let mut app_candidates: Vec<PathBuf> = Vec::new();
+    for base in [exe.as_deref(), canonical_exe.as_deref()].into_iter().flatten() {
+        if let Some(dir) = base.parent() {
+            app_candidates.push(dir.join("Loupe.app"));
+        }
+    }
+    if let Some(home) = loupe_core::platform::home_dir() {
+        app_candidates.push(PathBuf::from(home).join("Applications/Loupe.app"));
+    }
+    app_candidates.push(PathBuf::from("/Applications/Loupe.app"));
+
+    if let Some(app) = app_candidates.into_iter().find(|p| p.is_dir()) {
+        let mut cmd = Command::new("/usr/bin/open");
+        cmd.arg("-a").arg(&app);
+        if !extra_args.is_empty() {
+            cmd.arg("--args").args(&extra_args);
+        }
+        let status = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other(format!(
+                "open -a {} exited with status {}",
+                app.display(),
+                status
+            )));
+        }
+        return Ok(());
+    }
+
+    let sibling_bin = [exe.as_deref(), canonical_exe.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.parent().map(|d| d.join("loupe-menubar")))
+        .find(|p| p.is_file());
+
+    let Some(bin) = sibling_bin else {
+        return Err(io::Error::new(
+            ErrorKind::NotFound,
+            "could not find Loupe.app (beside loupe-term or in ~/Applications or /Applications) or loupe-menubar",
+        ));
+    };
+
+    let mut cmd = Command::new(&bin);
+    cmd.args(&extra_args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    cmd.spawn()?;
+    Ok(())
+}
+
 // ── The wake channel ───────────────────────────────────────────────────────
 
 /// A pipe the loop waits on beside the terminal. Anything can wake the loop by writing a byte

@@ -1247,6 +1247,29 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     unreachable!("--tray is rejected off Windows by product::parse");
                 }
             }
+            Ok(Command::Menubar {
+                database,
+                interval,
+                calm,
+            }) => {
+                #[cfg(target_os = "macos")]
+                {
+                    let explicit_db = match &database {
+                        Database::Path {
+                            path,
+                            origin: Origin::Db,
+                        } => Some(path.as_path()),
+                        _ => None,
+                    };
+                    platform::spawn_menubar(explicit_db, interval, calm)?;
+                    return Ok(());
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let _ = (database, interval, calm);
+                    unreachable!("--menubar is rejected off macOS by product::parse");
+                }
+            }
             Ok(Command::Interactive {
                 database,
                 interval,

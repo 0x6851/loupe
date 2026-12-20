@@ -251,6 +251,18 @@ writes to it, and it makes no network connections.
   ensures only one tray watcher runs at a time, and a hidden top-level message
   window listens for Explorer's `TaskbarCreated` broadcast to restore the icon
   if Explorer restarts.
+- **The menu bar item on macOS:** `Loupe.app` (bundle identifier
+  `org.loupe.menubar`, `LSUIElement = true`, also launchable via
+  `loupe --menubar`) is a separate menu bar binary (`loupe-menubar`) that links
+  only Apple's Cocoa/AppKit and UserNotifications frameworks alongside
+  `/usr/lib`, leaving `loupe-term` linked solely against `/usr/lib/*.dylib`. It
+  uses the same read-only `status_only` SQLite projection as `--status`, never
+  opens authentication tables, and never reads prompts, message bodies, tool
+  output or reasoning text. Notifications go through `UNUserNotificationCenter`
+  with only the title `Needs you` and the sanitized thread title, respect macOS
+  Focus / Do Not Disturb, and can be turned off with `--calm` or the menu
+  toggle. A per-user exclusive `flock` ensures only one menu bar watcher runs at
+  a time.
 - **The window:** The Linux installer's launcher handles `--window` and
   opens the dashboard with the app ID `TUI.loupe` by default. With
   `hyprctl` and `jq` under Hyprland, it can focus a matching window first.
