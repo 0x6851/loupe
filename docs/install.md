@@ -106,11 +106,11 @@ above: macOS may block a copy downloaded with a browser.
 
 ## Windows (preview)
 
-Windows 10 or 11, x86-64 or ARM. The Windows build does everything the Linux
-build does except the Omarchy bar widget. Its tests run on GitHub's Windows
-runners, but nobody has used it on a Windows desktop yet, so it's a preview:
-the `--window` launcher, the Start-menu shortcut and handing off to an
-installed T3 Code are the parts most likely to need fixes.
+Windows 10 or 11, x86-64 or ARM. The Windows build includes the dashboard and
+the Windows system tray watcher (`loupe --tray` / `loupe-tray.exe`). Its tests
+and installer checks run on GitHub's Windows runners, so it remains a preview:
+the `--window` launcher, shortcuts, tray UI and handing off to an installed
+T3 Code still benefit from desktop testing.
 
 The release builds have the C runtime linked in, so they need nothing installed
 beyond Windows itself.
@@ -140,10 +140,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --binary .\lou
 
 `install.ps1` works with the Windows PowerShell 5.1 already on Windows and with
 PowerShell 7+. SQLite is compiled in, and `--binary` needs no toolchain or
-network access. The installer writes only for the current user: the program in
+network access (it copies the sibling `loupe-tray.exe` and `icons\` folder from
+the unpacked release automatically). The installer writes only for the current
+user: `loupe-term.exe`, `loupe-tray.exe` and the icon set in
 `%LOCALAPPDATA%\Programs\loupe\`, the command
 `%LOCALAPPDATA%\Programs\bin\loupe.cmd`, and a Start-menu shortcut that runs
-`loupe --window`. No administrator rights, no autostart, no keybinding.
+`loupe --window`. No administrator rights, no autostart by default, no keybinding.
+
+To start the system tray automatically when you sign in, pass `--tray-at-login`
+to `install.ps1`; it adds a per-user Startup shortcut (`Loupe Tray.lnk`) that
+runs `loupe-tray.exe` with no console window, and `--uninstall` removes it.
+Without `--tray-at-login`, start the tray whenever you want with `loupe --tray`
+(add `--calm` to turn off needs-you notifications).
 
 If the bin folder is not on your user `PATH`, the installer prints the command
 to run and does not change it. To consent to a user-`PATH` update during the
@@ -178,9 +186,11 @@ for the cases that need them:
 | --- | --- |
 | `--name NAME` | install under another name: its own command, program folder, launcher entry, cache folder and window id. Two names never touch each other's installed files (source builds share `${XDG_CACHE_HOME:-~/.cache}/loupe/target` and themes still read `~/.config/loupe/`), so you can try a new build beside the one you use, or avoid a command-name clash (for example with GNOME's Image Viewer at `/usr/bin/loupe` on Fedora) |
 | `--title TITLE` | display name in the app launcher and `--window` title (default: `Loupe`, or `Loupe (NAME)` for another `--name`). On Windows the Start-menu shortcut keeps the default file name so uninstall can find it; the custom title applies to the window. |
-| `--binary PATH` | install a program that's already built, from a release or your own build, without `cargo` |
-| `--uninstall` | remove what an install with that name wrote, and nothing else |
+| `--binary PATH` | install a program that's already built, from a release or your own build, without `cargo` (on Windows, picks up sibling `loupe-tray.exe` and `icons\` too) |
+| `--tray-binary PATH` | Windows only: prebuilt `loupe-tray.exe` when not beside `--binary` |
+| `--uninstall` | remove what an install with that name wrote, and nothing else (including the Startup shortcut if `--tray-at-login` added one) |
 | `--add-path` | Windows only: add `%LOCALAPPDATA%\Programs\bin` to the user `PATH`. Off by default |
+| `--tray-at-login` | Windows only: add a per-user Startup shortcut to launch `loupe-tray.exe` at sign-in. Off by default |
 
 ## Coming from T3 Agents
 

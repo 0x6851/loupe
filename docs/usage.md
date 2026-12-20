@@ -11,6 +11,15 @@ otherwise your default terminal through `xdg-terminal-exec`, otherwise
 it's already open with its app id, which foot always sets and
 `xdg-terminal-exec` sets when your terminal supports it.
 
+On Windows, `loupe --tray` starts `loupe-tray.exe` detached in the notification
+area (with no console window). Left-click opens a card listing threads that need
+you first, then running ones (click a thread to open it in T3 Code), right-click
+opens the dashboard, and hovering shows a one-line summary. Windows
+notifications fire when a thread starts needing you (respecting Focus Assist);
+pass `--calm` to turn notifications off, `--interval SECONDS` to change the poll
+period, or `--db PATH` to watch a specific database (which disables thread
+links). Off Windows, `--tray` is rejected as an unknown option.
+
 ## Keys, marks and options
 
 One set of keys works on every screen: the dashboard, Insights, Storage,
@@ -152,10 +161,11 @@ Options:
 | `--once` | print a plain-text snapshot and exit |
 | `--status` | print the one-line JSON the bar widget reads; `--watch` prints a new line whenever it changes |
 | `--window` | open the dashboard in its own terminal window, or focus it (the installed command only) |
+| `--tray` | start the Windows system tray watcher detached (Windows only; honors `--db`, `--interval` and `--calm`) |
 | `--db PATH` | read T3's database from `PATH` |
 | `--demo` | made-up agents and usage instead of yours |
-| `--interval SECONDS` | how often the dashboard rereads T3, 0.5 or more (default 2) |
-| `--calm` | start in calm mode; on by default when Omarchy's animations are off |
+| `--interval SECONDS` | how often the dashboard or Windows tray rereads T3, 0.5 or more (default 2) |
+| `--calm` | start in calm mode (nothing animates; on by default when Omarchy's animations are off); with `--tray`, turns off needs-you notifications |
 | `--theme NAME` | a [theme](themes.md): a built-in, a file, `omarchy`, or `dark:NAME,light:NAME` |
 | `--themes` | list the themes and say which one is in use |
 | `--theme-check NAME` | a theme's colors, contrast and colorblind separation |

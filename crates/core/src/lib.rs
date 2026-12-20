@@ -22,6 +22,7 @@ pub mod headroom;
 pub mod integration;
 pub mod keymap;
 pub mod model;
+pub mod notify;
 pub mod overview;
 pub mod platform;
 pub mod product;

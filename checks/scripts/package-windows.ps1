@@ -1,7 +1,8 @@
-# Build loupe-term for one Windows MSVC target and package it for release:
+# Build loupe-term and loupe-tray for one Windows MSVC target and package them for release:
 # checks/generated/windows-release/TARGET/loupe-VERSION-TARGET.zip and SHA256SUMS beside it.
-# The archive unpacks into one folder holding loupe-term.exe, install.ps1, LICENSE,
-# THIRD-PARTY-NOTICES.md, README and BUILD-INFO. Nothing is published. PowerShell 5.1 and 7+.
+# The archive unpacks into one folder holding loupe-term.exe, loupe-tray.exe, icons\*.ico,
+# install.ps1, LICENSE, THIRD-PARTY-NOTICES.md, README and BUILD-INFO. Nothing is published.
+# PowerShell 5.1 and 7+.
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
@@ -69,18 +70,35 @@ if (Test-Path -LiteralPath (Join-Path $out $archive)) {
 New-Item -ItemType Directory -Force -Path (Join-Path $out $folder) | Out-Null
 
 $env:CARGO_TARGET_DIR = Join-Path (Join-Path $root 'checks\generated') "windows-release\target"
-& cargo build --release --locked -p loupe-term --target $Target
+& cargo build --release --locked -p loupe-term -p loupe-tray --target $Target
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
-$binary = Join-Path (Join-Path (Join-Path $env:CARGO_TARGET_DIR $Target) 'release') 'loupe-term.exe'
+$releaseBinDir = Join-Path (Join-Path $env:CARGO_TARGET_DIR $Target) 'release'
+$binary = Join-Path $releaseBinDir 'loupe-term.exe'
+$trayBinary = Join-Path $releaseBinDir 'loupe-tray.exe'
 if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
     Fail "The build did not produce $binary"
 }
+if (-not (Test-Path -LiteralPath $trayBinary -PathType Leaf)) {
+    Fail "The build did not produce $trayBinary"
+}
 
-Copy-Item -LiteralPath $binary -Destination (Join-Path (Join-Path $out $folder) 'loupe-term.exe')
+$destFolder = Join-Path $out $folder
+Copy-Item -LiteralPath $binary -Destination (Join-Path $destFolder 'loupe-term.exe')
+Copy-Item -LiteralPath $trayBinary -Destination (Join-Path $destFolder 'loupe-tray.exe')
+$iconsDest = Join-Path $destFolder 'icons'
+New-Item -ItemType Directory -Force -Path $iconsDest | Out-Null
+$iconsSrc = Join-Path (Join-Path (Join-Path $root 'crates') 'tray') 'icons'
+foreach ($iconFile in @('loupe.ico', 'tray-idle.ico', 'tray-running.ico', 'tray-needs-you.ico', 'tray-error.ico')) {
+    $srcPath = Join-Path $iconsSrc $iconFile
+    if (-not (Test-Path -LiteralPath $srcPath -PathType Leaf)) {
+        Fail "Missing Windows icon asset: $srcPath"
+    }
+    Copy-Item -LiteralPath $srcPath -Destination (Join-Path $iconsDest $iconFile)
+}
 foreach ($file in @('install.ps1', 'LICENSE', 'THIRD-PARTY-NOTICES.md')) {
-    Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path (Join-Path $out $folder) $file)
+    Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $destFolder $file)
 }
 
 $readme = @"
@@ -90,6 +108,9 @@ Install for the current user, from this folder, in PowerShell:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --binary .\loupe-term.exe
 
+Add --tray-at-login to also start the system tray when you sign in, or
+run loupe --tray whenever you want it.
+
 Remove it again:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --uninstall
@@ -98,7 +119,7 @@ THIRD-PARTY-NOTICES.md contains third-party notices.
 
 BUILD-INFO says which commit this was built from and what Windows runtime it needs.
 "@
-[System.IO.File]::WriteAllText((Join-Path (Join-Path $out $folder) 'README'), $readme)
+[System.IO.File]::WriteAllText((Join-Path $destFolder 'README'), $readme)
 
 $commit = (& git rev-parse HEAD | Out-String).Trim()
 $dirty = 'clean'

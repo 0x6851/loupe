@@ -33,7 +33,7 @@ git clone https://github.com/0xBreadguy/loupe
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --binary .\loupe-term.exe
 ```
 
-From source, clone and run the same `install.ps1` without `--binary`; this needs `cargo` and the Microsoft C++ build tools. The installer writes the program under `%LOCALAPPDATA%\Programs\loupe\`, the command `%LOCALAPPDATA%\Programs\bin\loupe.cmd`, and a Start-menu shortcut. It does not change the user PATH unless the person explicitly passed `--add-path`; if the bin folder is not on PATH, tell the person the printed command rather than editing their environment unasked. `--name NAME` installs beside another copy, and `--uninstall` removes exactly what that name wrote. Do not run the installer as administrator, and do not open T3 Code's database yourself.
+From source, clone and run the same `install.ps1` without `--binary`; this needs `cargo` and the Microsoft C++ build tools. The installer writes `loupe-term.exe`, `loupe-tray.exe` and `icons\` under `%LOCALAPPDATA%\Programs\loupe\`, the command `%LOCALAPPDATA%\Programs\bin\loupe.cmd`, and a Start-menu shortcut. It does not change the user PATH unless the person explicitly passed `--add-path`, and adds no login autostart unless `--tray-at-login` is passed; if the bin folder is not on PATH, tell the person the printed command rather than editing their environment unasked. `--name NAME` installs beside another copy, and `--uninstall` removes everything that name wrote (including any Startup shortcut). Do not run the installer as administrator, and do not open T3 Code's database yourself.
 
 **On Omarchy, with the bar widget.**
 
@@ -74,8 +74,9 @@ When someone asks what their agents are doing, what is waiting on them, why a ta
 
 ```text
 crates/core/    the product without a screen: model, read-only T3 reader, demo, status line,
-                command line, and the dashboard composed into a grid of cells
+                command line, waiting-transition notifications, and the dashboard composed into a grid of cells
 crates/term/    the terminal presenter; this is the installed program
+crates/tray/    the Windows system tray front end (`loupe-tray.exe`) and its icon set
 themes/         the built-in color themes, compiled in (crates/core/src/theme.rs reads them)
 oracle/         the original TypeScript app, kept as the reference. Do not edit it to make
                 a check pass

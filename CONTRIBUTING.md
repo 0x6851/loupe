@@ -26,6 +26,8 @@ crates/core/          loupe-core: the model, the read-only T3 reader (full and
                       composition of the dashboard into a grid of cells. No screen.
 crates/term/          loupe-term: the terminal presenter, and the program that is
                       installed. It turns the grid into terminal output and keys into actions.
+crates/tray/          loupe-tray: the Windows system tray front end (GUI subsystem, no
+                      console window) and its shipped .ico icon set.
 oracle/               The original TypeScript app. The reference. Do not edit it to make a
                       check pass.
 checks/scripts/       The comparisons, and the generators for their inputs

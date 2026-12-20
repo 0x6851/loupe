@@ -241,6 +241,16 @@ writes to it, and it makes no network connections.
 - **The window on Windows:** `install.ps1`'s launcher opens the dashboard in
   Windows Terminal (a second launch reuses the same named window), or in a new
   console window when Windows Terminal isn't installed.
+- **The system tray on Windows:** `loupe --tray` starts `loupe-tray.exe`
+  detached (a Windows GUI-subsystem program with no console window). It uses the
+  same read-only `status_only` SQLite projection as `--status`, never opens
+  authentication tables, and never reads prompts, message bodies, tool output or
+  reasoning text. Notifications carry only the title `Needs you` and the cleaned
+  thread title, respect Windows Focus Assist (`NIIF_RESPECT_QUIET_TIME`), and
+  are turned off by `--calm`. A per-session named mutex (`Local\LoupeTray`)
+  ensures only one tray watcher runs at a time, and a hidden top-level message
+  window listens for Explorer's `TaskbarCreated` broadcast to restore the icon
+  if Explorer restarts.
 - **The window:** The Linux installer's launcher handles `--window` and
   opens the dashboard with the app ID `TUI.loupe` by default. With
   `hyprctl` and `jq` under Hyprland, it can focus a matching window first.
