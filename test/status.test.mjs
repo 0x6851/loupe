@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 const source = readFileSync(new URL("../Status.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "")
-const S = new Function(source + "\nreturn { plain, parse, unavailable, frameAt, dots, spinDots, litDots, working, cardSpins, geminiHue, deltaE, readsBlue, SPIN }")()
+const S = new Function(source + "\nreturn { plain, parse, unavailable, frameAt, dots, spinDots, litDots, working, cardSpins, geminiHue, deltaE, readsBlue, SPIN, NEEDS_YOU_TITLE, barSetting, notifyEnabled, notificationBody, notifyCommand, needsYouNotices }")()
 
 const line = (extra = {}) => JSON.stringify({ v: 1, running: 2, waiting: 1, failed: 0,
   agents: [{ title: "Fix the build", state: "waiting", ctx: 0.364, model: "opus 5.5" },
@@ -188,4 +188,159 @@ test("an open card ticks only when something in it spins", () => {
   assert.equal(S.cardSpins(S.parse(line({ running: 0, waiting: 0, agents: [] }))), false, "idle")
   assert.equal(S.cardSpins(null), false, "starting")
   assert.equal(S.cardSpins(S.unavailable("x")), false, "broken")
+})
+
+test("parse keeps additive agent ids and stays backward-compatible without them", () => {
+  const withId = S.parse(line({ agents: [
+    { id: "thread-1", title: "Fix the build", state: "waiting" },
+    { id: "x".repeat(400), title: "Long id", state: "running" },
+    { id: 42, title: "Non-string id", state: "running" },
+    { title: "Legacy binary", state: "running" },
+  ] }))
+  assert.equal(withId.agents[0].id, "thread-1")
+  assert.equal(withId.agents[1].id.length, 256)
+  assert.equal(withId.agents[2].id, "")
+  assert.equal(withId.agents[3].id, "")
+})
+
+test("notification body sanitizes markup, controls, ampersands, and empty titles", () => {
+  assert.equal(S.notificationBody("Fix A & B"), "Fix A &amp; B")
+  assert.equal(S.notificationBody("<b>bold</b> & \x1b[31mred\u202e\nnext"), "‹b›bold‹/b› &amp; [31mred next")
+  assert.equal(S.notificationBody("   \t\n  "), "Untitled")
+  assert.equal(S.notificationBody(""), "Untitled")
+  assert.equal(S.notificationBody("--urgent"), "--urgent")
+  assert.ok(S.notificationBody("a".repeat(100)).length <= 60)
+})
+
+test("notifyCommand builds a normal-urgency D-Bus call under Loupe that respects DND", () => {
+  const argv = S.notifyCommand({ title: "Needs you", body: "--hint=urgency:2 &amp; check" })
+  assert.deepEqual(argv, [
+    "busctl", "--user", "--", "call",
+    "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+    "Loupe", "0", "loupe", "Needs you", "--hint=urgency:2 &amp; check",
+    "0",
+    "2", "urgency", "y", "1", "desktop-entry", "s", "loupe",
+    "-1",
+  ])
+  assert.notEqual(argv[9], "omarchy-action", "never uses Omarchy's DND-bypassing app name")
+  assert.notEqual(argv[9], "notify-send", "never uses anonymous notify-send app name")
+  assert.equal(argv[18], "1", "normal urgency, never critical (2)")
+  assert.ok(argv.indexOf("--") < argv.indexOf("call"), "-- stops option parsing before the body")
+})
+
+test("barSetting and notifyEnabled read live barConfig across any section", () => {
+  const cfg = {
+    position: "top",
+    layout: {
+      left: [{ id: "omarchy.menu" }],
+      centerEnd: [{ id: "0xbreadguy.loupe", hideWhenIdle: true, notify: false }],
+      right: [{ id: "omarchy.power" }],
+    },
+  }
+  assert.equal(S.barSetting(cfg, "0xbreadguy.loupe", "notify", true), false)
+  assert.equal(S.notifyEnabled(cfg, "0xbreadguy.loupe"), false)
+  assert.equal(S.notifyEnabled({ layout: { right: [{ id: "0xbreadguy.loupe", notify: true }] } }, "0xbreadguy.loupe"), true)
+  assert.equal(S.notifyEnabled({ layout: { right: [{ id: "0xbreadguy.loupe", notify: "false" }] } }, "0xbreadguy.loupe"), false)
+  assert.equal(S.notifyEnabled({ layout: { right: [{ id: "0xbreadguy.loupe", notify: "true" }] } }, "0xbreadguy.loupe"), true)
+  assert.equal(S.notifyEnabled({ layout: { right: [{ id: "0xbreadguy.loupe" }] } }, "0xbreadguy.loupe"), true, "on by default")
+  assert.equal(S.notifyEnabled(null, "0xbreadguy.loupe"), true, "defaults on without barConfig")
+  assert.equal(S.notifyEnabled({ layout: { right: [{ id: "other.plugin", notify: false }] } }, "0xbreadguy.loupe"), true)
+})
+
+test("needsYouNotices suppresses startup backlog and fires only when an agent starts waiting", () => {
+  const mk = (waiting, agents) => S.parse(line({ running: agents.length - waiting, waiting, agents }))
+
+  // An initial error does not consume the first-valid startup seed.
+  let step = S.needsYouNotices(null, S.unavailable("No T3 database", "watcher"))
+  assert.equal(step.state, null)
+  assert.deepEqual(step.notices, [])
+
+  // First valid status: already-waiting agent is seeded silently.
+  step = S.needsYouNotices(step.state, mk(1, [
+    { id: "t1", title: "Already waiting", state: "waiting" },
+    { id: "t2", title: "Working", state: "running" },
+  ]))
+  assert.deepEqual(step.notices, [])
+
+  // Staying waiting or retitling does not re-notify.
+  step = S.needsYouNotices(step.state, mk(1, [
+    { id: "t1", title: "Already waiting (renamed)", state: "waiting" },
+    { id: "t2", title: "Working", state: "running" },
+  ]))
+  assert.deepEqual(step.notices, [])
+
+  // Running -> waiting fires once with title "Needs you" and sanitized body.
+  step = S.needsYouNotices(step.state, mk(2, [
+    { id: "t2", title: "Fix A & B", state: "waiting" },
+    { id: "t1", title: "Already waiting (renamed)", state: "waiting" },
+  ]))
+  assert.deepEqual(step.notices, [{ title: "Needs you", body: "Fix A &amp; B" }])
+
+  // Duplicate title with a distinct id still notifies.
+  step = S.needsYouNotices(step.state, mk(3, [
+    { id: "t3", title: "Fix A & B", state: "waiting" },
+    { id: "t2", title: "Fix A & B", state: "waiting" },
+    { id: "t1", title: "Already waiting (renamed)", state: "waiting" },
+  ]))
+  assert.deepEqual(step.notices, [{ title: "Needs you", body: "Fix A &amp; B" }])
+
+  // Finishing, failing, or resuming running never notifies.
+  step = S.needsYouNotices(step.state, mk(1, [
+    { id: "t1", title: "Already waiting (renamed)", state: "waiting" },
+    { id: "t2", title: "Fix A & B", state: "running" },
+  ]))
+  assert.deepEqual(step.notices, [])
+
+  // Waiting -> running -> waiting notifies again.
+  step = S.needsYouNotices(step.state, mk(2, [
+    { id: "t2", title: "Fix A & B", state: "waiting" },
+    { id: "t1", title: "Already waiting (renamed)", state: "waiting" },
+  ]))
+  assert.deepEqual(step.notices, [{ title: "Needs you", body: "Fix A &amp; B" }])
+
+  // Transient errors and watcher restarts keep the baseline intact.
+  const beforeError = step.state
+  step = S.needsYouNotices(step.state, S.unavailable("exit code 1", "exited", 1))
+  assert.equal(step.state, beforeError)
+  assert.deepEqual(step.notices, [])
+
+  // On recovery, previously waiting agents stay silent; one newly waiting during outage fires.
+  step = S.needsYouNotices(step.state, mk(3, [
+    { id: "t4", title: "New during restart", state: "waiting" },
+    { id: "t2", title: "Fix A & B", state: "waiting" },
+    { id: "t1", title: "Already waiting (renamed)", state: "waiting" },
+  ]))
+  assert.deepEqual(step.notices, [{ title: "Needs you", body: "New during restart" }])
+})
+
+test("needsYouNotices handles legacy binaries, prototype keys, and >8 overflow safely", () => {
+  const mk = (waiting, agents) => S.parse(line({ running: 0, waiting, agents }))
+
+  // Legacy binary (no ids) upgraded live to a new binary (with ids) does not re-notify.
+  let step = S.needsYouNotices(null, mk(1, [{ title: "constructor", state: "waiting" }]))
+  assert.deepEqual(step.notices, [])
+  step = S.needsYouNotices(step.state, mk(2, [
+    { id: "toString", title: "__proto__", state: "waiting" },
+    { id: "t1", title: "constructor", state: "waiting" },
+  ]))
+  assert.deepEqual(step.notices, [{ title: "Needs you", body: "__proto__" }])
+
+  // Overflow: 9 waiting agents, top 8 visible.
+  const nine = Array.from({ length: 8 }, (_, i) => ({ id: `w${i + 1}`, title: `Wait ${i + 1}`, state: "waiting" }))
+  step = S.needsYouNotices(null, mk(9, nine))
+  assert.deepEqual(step.notices, [])
+  assert.equal(step.state.overflow, true)
+
+  // w1 clears and hidden w9 slides into slot 8: no false alert.
+  const promoted = [...nine.slice(1), { id: "w9", title: "Wait 9", state: "waiting" }]
+  step = S.needsYouNotices(step.state, mk(8, promoted))
+  assert.deepEqual(step.notices, [])
+  assert.equal(step.state.overflow, false)
+
+  // Starting from 9 waiting again, a genuinely new w10 increases waiting to 10 and notifies.
+  step = S.needsYouNotices(null, mk(9, nine))
+  const tenth = [{ id: "w10", title: "Wait 10", state: "waiting" }, ...nine.slice(0, 7)]
+  step = S.needsYouNotices(step.state, mk(10, tenth))
+  assert.deepEqual(step.notices, [{ title: "Needs you", body: "Wait 10" }])
 })

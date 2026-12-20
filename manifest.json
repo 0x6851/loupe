@@ -20,7 +20,8 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
-      "hideWhenIdle": false
+      "hideWhenIdle": false,
+      "notify": true
     },
     "schema": [
       {
@@ -29,6 +30,13 @@
         "label": "Hide when idle",
         "defaultValue": false,
         "description": "Hide the icon while no T3 agent is running or waiting. It stays visible when T3 can't be read."
+      },
+      {
+        "key": "notify",
+        "type": "boolean",
+        "label": "Notify when an agent needs you",
+        "defaultValue": true,
+        "description": "Send a desktop notification when an agent starts waiting on you. Respects Do Not Disturb."
       }
     ]
   }

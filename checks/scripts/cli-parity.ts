@@ -103,7 +103,7 @@ function compare(label: string, args: string[], options: Options = {}) {
   const problems: string[] = []
   if (expected.status !== actual.status) problems.push(`exit ${expected.status} vs ${actual.status}`)
   const actualOut = args.includes("--status")
-    ? Buffer.from(actual.stdout.toString("utf8").replace(/,"openAsks":\d+,"estimatedAsks":\d+/g, ""))
+    ? Buffer.from(actual.stdout.toString("utf8").replace(/,"openAsks":\d+,"estimatedAsks":\d+(?:,"id":"(?:\\.|[^"\\])*")?/g, ""))
     : actual.stdout
   if (!expected.stdout.equals(actualOut)) {
     problems.push(`stdout\n  ts:   ${JSON.stringify(preview(expected.stdout))}\n  rust: ${JSON.stringify(preview(actual.stdout))}`)

@@ -65,7 +65,7 @@ the original app did.
 The line the Omarchy bar widget reads. From the demo, cut to one agent:
 
 ```json
-{"v":1,"running":10,"waiting":1,"failed":2,"agents":[{"title":"Plan the search index rebuild","state":"waiting","ctx":0.54,"model":"opus 5.5","family":"claude","now":"ask","openAsks":1,"estimatedAsks":0}],"openAsks":1,"estimatedAsks":0}
+{"v":1,"running":10,"waiting":1,"failed":2,"agents":[{"title":"Plan the search index rebuild","state":"waiting","ctx":0.54,"model":"opus 5.5","family":"claude","now":"ask","openAsks":1,"estimatedAsks":0,"id":"demo-search"}],"openAsks":1,"estimatedAsks":0}
 ```
 
 | Field | Meaning |
@@ -90,6 +90,7 @@ Each agent in `agents`:
 | `family` | `claude`, `openai`, `grok`, `gemini` or `other`. |
 | `now` | What it's doing: `shell`, `read`, `edit`, `web`, `agent`, `ask`, `think`, `reply`, `you`, `note`, `tool` or `other`. `null` between steps. |
 | `openAsks`, `estimatedAsks` | As above, for this agent. |
+| `id` | The agent's stable identifier (a thread or subagent id). |
 
 ## The `--json` reports
 
