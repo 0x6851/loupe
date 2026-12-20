@@ -410,3 +410,24 @@ machine with a broken opt-out so you can inspect the layout first.
   watcher, and hovering gives a one-line summary.
 
 ![The bar widget's card on stock Omarchy, with demo data](../preview.png)
+
+### The Windows system tray
+
+On Windows, `loupe --tray` starts `loupe-tray.exe` detached (no console window)
+and puts the same live status in the notification area:
+
+- **State icons matching the bar widget:** a dim dot cell when nothing is
+  running, a lit tile with the running count while agents work, a crimson alert
+  badge with the count when an agent needs you, and a full-strength warning
+  triangle when Loupe can't see T3's database so a broken tray never looks quiet.
+- **Click behavior:** left-click opens a card listing agents that need you
+  first, then running ones (newest first, up to eight; click a thread to open
+  it in T3 Code, disabled with `--db`), plus **Open the dashboard** and
+  **Quit Loupe tray**. Right-click opens the dashboard straight away, and
+  hovering shows the same one-line summary as the bar widget.
+- **Needs-you notifications:** on by default. Fires a Windows notification
+  titled `Needs you` (with only the cleaned thread title as its body, never
+  prompts or message text) only when a thread *starts* needing you—threads
+  already waiting at startup are not re-notified—and respects Windows Focus
+  Assist (`NIIF_RESPECT_QUIET_TIME`). Clicking the notification opens the
+  thread in T3 Code. Pass `--calm` to turn notifications off.

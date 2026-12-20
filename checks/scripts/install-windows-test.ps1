@@ -92,10 +92,15 @@ function Invoke-Installer([string]$Case, [string[]]$Arguments) {
     }
 }
 
-function Write-StandInBinary([string]$Case) {
+function Write-StandInBinary([string]$Case, [bool]$IncludeTray = $true) {
     $caseDir = Join-Path $base $Case
-    $binary = Join-Path (Join-Path $caseDir 'input') 'loupe-term.exe'
+    $inputDir = Join-Path $caseDir 'input'
+    $binary = Join-Path $inputDir 'loupe-term.exe'
     [System.IO.File]::WriteAllText($binary, "stand-in`n")
+    if ($IncludeTray) {
+        $trayBinary = Join-Path $inputDir 'loupe-tray.exe'
+        [System.IO.File]::WriteAllText($trayBinary, "stand-in-tray`n")
+    }
     return $binary
 }
 
@@ -139,12 +144,18 @@ try {
     $bin = Join-Path (Join-Path $local 'Programs') 'bin'
     Check 'first install exit' ($first.Exit -eq 0) "exit $($first.Exit); stderr $($first.Stderr)"
     Check 'first install stderr empty' ($first.Stderr -eq '') $first.Stderr
-    Check 'first install output' ($first.Stdout -eq "Installed Loupe. Run loupe or loupe --window.`nNote: $bin is not on your PATH, so run $(Join-Path $bin 'loupe.cmd') or add that folder to PATH.`n") $first.Stdout
+    Check 'first install output' ($first.Stdout -eq "Installed Loupe. Run loupe, loupe --window, or loupe --tray.`nNote: $bin is not on your PATH, so run $(Join-Path $bin 'loupe.cmd') or add that folder to PATH.`n") $first.Stdout
     $expectedTree = @(
         'AppData/Local/Programs/bin/loupe.cmd',
         'AppData/Local/Programs/loupe/.loupe-install',
+        'AppData/Local/Programs/loupe/icons/loupe.ico',
+        'AppData/Local/Programs/loupe/icons/tray-error.ico',
+        'AppData/Local/Programs/loupe/icons/tray-idle.ico',
+        'AppData/Local/Programs/loupe/icons/tray-needs-you.ico',
+        'AppData/Local/Programs/loupe/icons/tray-running.ico',
         'AppData/Local/Programs/loupe/loupe-launch.ps1',
         'AppData/Local/Programs/loupe/loupe-term.exe',
+        'AppData/Local/Programs/loupe/loupe-tray.exe',
         'AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Loupe.lnk'
     ) -join "`n"
     Check 'first install file tree' ((TreeText $profileDir) -eq $expectedTree) (TreeText $profileDir)
@@ -184,6 +195,45 @@ try {
     Check 'uninstall leaves no installed files' ((TreeText $profileDir) -eq '') (TreeText $profileDir)
     $again = Invoke-Installer 'install' @('--uninstall')
     Check 'uninstall rerun output' ($again.Stdout -eq "Nothing to remove for loupe.`n") $again.Stdout
+
+    # Opt-in --tray-at-login adds a Startup shortcut and --uninstall removes it cleanly.
+    Set-CaseEnvironment 'autostart' | Out-Null
+    $autoBinary = Write-StandInBinary 'autostart'
+    $autoInstall = Invoke-Installer 'autostart' @('--binary', $autoBinary, '--tray-at-login')
+    $autoProfile = Join-Path (Join-Path $base 'autostart') 'profile'
+    $autoStartupDir = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $env:APPDATA 'Microsoft') 'Windows') 'Start Menu') 'Programs') 'Startup'
+    $startupLink = Join-Path $autoStartupDir 'Loupe Tray.lnk'
+    Check 'tray-at-login exit' ($autoInstall.Exit -eq 0) "exit $($autoInstall.Exit); stderr $($autoInstall.Stderr)"
+    Check 'tray-at-login creates Startup shortcut' (Test-Path -LiteralPath $startupLink -PathType Leaf) (TreeText $autoProfile)
+    Check 'tray-at-login prints Startup shortcut' ($autoInstall.Stdout.Contains('Added Startup shortcut:')) $autoInstall.Stdout
+    $autoNamed = Invoke-Installer 'autostart' @('--name', 'loupe-next', '--binary', $autoBinary, '--tray-at-login')
+    $namedStartupLink = Join-Path $autoStartupDir 'Loupe (loupe-next) Tray.lnk'
+    Check 'named tray-at-login exit' ($autoNamed.Exit -eq 0) "exit $($autoNamed.Exit); stderr $($autoNamed.Stderr)"
+    Check 'named tray-at-login creates Startup shortcut' (Test-Path -LiteralPath $namedStartupLink -PathType Leaf) (TreeText $autoProfile)
+    $autoRemoveNamed = Invoke-Installer 'autostart' @('--name', 'loupe-next', '--uninstall')
+    Check 'named tray-at-login uninstall removes its Startup shortcut' (-not (Test-Path -LiteralPath $namedStartupLink)) 'named Startup shortcut remains'
+    Check 'named tray-at-login uninstall leaves default Startup shortcut' (Test-Path -LiteralPath $startupLink -PathType Leaf) 'default Startup shortcut missing'
+    $autoRemove = Invoke-Installer 'autostart' @('--uninstall')
+    Check 'tray-at-login uninstall exit' ($autoRemove.Exit -eq 0) "exit $($autoRemove.Exit); stderr $($autoRemove.Stderr)"
+    Check 'tray-at-login uninstall leaves no files' ((TreeText $autoProfile) -eq '') (TreeText $autoProfile)
+
+    # Foreign Startup shortcut is refused when --tray-at-login is passed.
+    Set-CaseEnvironment 'foreign-startup' | Out-Null
+    $foreignStartupBinary = Write-StandInBinary 'foreign-startup'
+    $foreignStartupDir = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $env:APPDATA 'Microsoft') 'Windows') 'Start Menu') 'Programs') 'Startup'
+    New-Item -ItemType Directory -Force -Path $foreignStartupDir | Out-Null
+    $foreignStartupLink = Join-Path $foreignStartupDir 'Loupe Tray.lnk'
+    [System.IO.File]::WriteAllText($foreignStartupLink, "foreign-startup`n")
+    $refusedStartup = Invoke-Installer 'foreign-startup' @('--binary', $foreignStartupBinary, '--tray-at-login')
+    Check 'foreign startup shortcut refusal exit' ($refusedStartup.Exit -eq 1) "exit $($refusedStartup.Exit)"
+    Check 'foreign startup shortcut untouched' ((Read-Text $foreignStartupLink) -eq "foreign-startup`n") (Read-Text $foreignStartupLink)
+
+    # Missing loupe-tray.exe beside --binary fails cleanly and writes nothing.
+    Set-CaseEnvironment 'missing-tray' | Out-Null
+    $missingTrayBinary = Write-StandInBinary 'missing-tray' $false
+    $missingTray = Invoke-Installer 'missing-tray' @('--binary', $missingTrayBinary)
+    Check 'missing tray binary exit' ($missingTray.Exit -eq 1) "exit $($missingTray.Exit)"
+    Check 'missing tray binary writes nothing' ((TreeText (Join-Path (Join-Path $base 'missing-tray') 'profile')) -eq '') (TreeText (Join-Path (Join-Path $base 'missing-tray') 'profile'))
 
     # Uninstall removes an idle Loupe Insights cache from %LOCALAPPDATA%\<name>\cache, where the
     # program keeps it, and leaves the lock file, as install.sh does. A held lock leaves it all.

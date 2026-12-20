@@ -30,8 +30,8 @@ bar.
 | --- | --- |
 | **Linux**, x86-64 and ARM | Supported. Linux archives are built on Ubuntu 22.04. See `BUILD-INFO` for the required glibc version. |
 | **macOS** 11 or later, Apple silicon and Intel | Preview. It runs, but there's no installer or menu bar item yet |
-| **Windows** 10 or 11, x86-64 and ARM | Preview. Everything the Linux build does, with a PowerShell installer. Tested on GitHub's Windows runners, not on a Windows desktop yet |
-| **Bar widget** | Omarchy only |
+| **Windows** 10 or 11, x86-64 and ARM | Preview. The dashboard and a system tray watcher (`loupe --tray`), with a PowerShell installer. Tested on GitHub's Windows runners; only the original tray prototype has run on a Windows desktop so far |
+| **Bar widget / system tray** | Bar widget on Omarchy; system tray watcher on Windows |
 | **Terminals** | Anything with 256 colors or better. Checked in foot, kitty, Alacritty, Ghostty, WezTerm, VTE terminals and tmux |
 | **T3 Code** | The desktop app, on the same machine |
 
@@ -145,8 +145,9 @@ removing are all in [docs/install.md](docs/install.md).
   diagnose a slow trace, or optimize your top failing/slow commands. Press `M`
   on Live to nudge a stalled thread or queue a quick reply over SSH. Always
   asks first, never touches `--demo` or `--db`.
-- **A bar widget** on Omarchy: a count in the bar, and a card of who's doing
-  what when you click it.
+- **A bar widget** on Omarchy and a **system tray watcher** on Windows (`loupe --tray`):
+  live state and counts at a glance, a card of who's doing what when you click it,
+  and Windows notifications when an agent starts needing you (`--calm` turns them off).
 
 ![The Omarchy bar widget card, with demo data](preview.png)
 

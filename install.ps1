@@ -1,10 +1,12 @@
 # Install, update or remove the Rust Loupe build for the current Windows user. Safe to rerun.
 #
 # Everything this writes is keyed by --name: the command %LOCALAPPDATA%\Programs\bin\NAME.cmd,
-# the program directory %LOCALAPPDATA%\Programs\NAME\ and the Start-menu shortcut. The shortcut display
-# file name is Loupe.lnk or Loupe (NAME).lnk, so uninstall remains keyed only by --name.
-# Two names therefore never touch each other's files. There is no autostart entry, keybinding
-# or system-wide write. PowerShell 5.1 and PowerShell 7+.
+# the program directory %LOCALAPPDATA%\Programs\NAME\ (holding loupe-term.exe, loupe-tray.exe,
+# icons\ and loupe-launch.ps1), the Start-menu shortcut, and (only when --tray-at-login is
+# passed) the Startup shortcut. The shortcut display file names are Loupe.lnk / Loupe Tray.lnk
+# or Loupe (NAME).lnk / Loupe (NAME) Tray.lnk, so uninstall remains keyed only by --name.
+# Two names therefore never touch each other's files. No autostart entry is added by default,
+# and there is no keybinding or system-wide write. PowerShell 5.1 and PowerShell 7+.
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
@@ -36,14 +38,19 @@ function Fail([string]$Message) {
 
 function Show-Usage {
     Write-OutLine @'
-Usage: install.ps1 [--name NAME] [--title TITLE] [--binary PATH] [--add-path] [--uninstall]
+Usage: install.ps1 [--name NAME] [--title TITLE] [--binary PATH] [--tray-binary PATH]
+                   [--add-path] [--tray-at-login] [--uninstall]
 
-  --name NAME      command, program directory, shortcut and window name (default: loupe)
-  --title TITLE    display name in the --window title (default: Loupe, or
-                   "Loupe (NAME)" for another name)
-  --binary PATH    install a prebuilt loupe-term.exe instead of building one
-  --add-path       add the per-user Programs\bin folder to the user PATH (off by default)
-  --uninstall      remove what an install with this name wrote, and nothing else
+  --name NAME          command, program directory, shortcut and window name (default: loupe)
+  --title TITLE        display name in the --window title (default: Loupe, or
+                       "Loupe (NAME)" for another name)
+  --binary PATH        install a prebuilt loupe-term.exe instead of building (expects
+                       loupe-tray.exe beside it unless --tray-binary is given)
+  --tray-binary PATH   prebuilt loupe-tray.exe when not beside --binary
+  --add-path           add the per-user Programs\bin folder to the user PATH (off by default)
+  --tray-at-login      add a per-user Startup shortcut to start the system tray at sign-in
+                       (off by default; removed by --uninstall)
+  --uninstall          remove what an install with this name wrote, and nothing else
 '@
 }
 
@@ -70,20 +77,25 @@ function Get-InlineOptionValue([string]$Argument, [string]$Name) {
 $Name = 'loupe'
 $Title = ''
 $Binary = ''
+$TrayBinary = ''
 $Uninstall = $false
 $AddPath = $false
+$TrayAtLogin = $false
 
 for ($i = 0; $i -lt $args.Count; $i++) {
     $arg = [string]$args[$i]
     $inlineName = Get-InlineOptionValue $arg 'name'
     $inlineTitle = Get-InlineOptionValue $arg 'title'
     $inlineBinary = Get-InlineOptionValue $arg 'binary'
+    $inlineTrayBinary = Get-InlineOptionValue $arg 'tray-binary'
     if ($null -ne $inlineName) {
         $Name = $inlineName
     } elseif ($null -ne $inlineTitle) {
         $Title = $inlineTitle
     } elseif ($null -ne $inlineBinary) {
         $Binary = $inlineBinary
+    } elseif ($null -ne $inlineTrayBinary) {
+        $TrayBinary = $inlineTrayBinary
     } elseif (Test-OptionName $arg 'name') {
         $Name = Get-OptionValue $args $i '--name'
         $i++
@@ -93,10 +105,15 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     } elseif (Test-OptionName $arg 'binary') {
         $Binary = Get-OptionValue $args $i '--binary'
         $i++
+    } elseif (Test-OptionName $arg 'tray-binary') {
+        $TrayBinary = Get-OptionValue $args $i '--tray-binary'
+        $i++
     } elseif (Test-OptionName $arg 'uninstall') {
         $Uninstall = $true
     } elseif (Test-OptionName $arg 'add-path') {
         $AddPath = $true
+    } elseif (Test-OptionName $arg 'tray-at-login') {
+        $TrayAtLogin = $true
     } elseif ((Test-OptionName $arg 'help') -or $arg -ieq '-h') {
         Show-Usage
         exit 0
@@ -188,12 +205,24 @@ $appDir = Join-Path $programsRoot $Name
 $binDir = Join-Path $programsRoot 'bin'
 # Join-Path in Windows PowerShell 5.1 takes one child at a time.
 $shortcutDir = Join-Path (Join-Path (Join-Path (Join-Path $appData 'Microsoft') 'Windows') 'Start Menu') 'Programs'
+$startupDir = Join-Path $shortcutDir 'Startup'
 $shortcutFileName = $(if ($Name -ieq 'loupe') { 'Loupe' } else { "Loupe ($Name)" })
 $shortcutPath = Join-Path $shortcutDir "$shortcutFileName.lnk"
+$startupShortcutPath = Join-Path $startupDir "$shortcutFileName Tray.lnk"
 $launcherPath = Join-Path $binDir "$Name.cmd"
 $programPath = Join-Path $appDir 'loupe-term.exe'
+$trayProgramPath = Join-Path $appDir 'loupe-tray.exe'
+$iconsDestDir = Join-Path $appDir 'icons'
+$appIconPath = Join-Path $iconsDestDir 'loupe.ico'
 $windowScriptPath = Join-Path $appDir 'loupe-launch.ps1'
 $installMarkerPath = Join-Path $appDir '.loupe-install'
+$script:IconFiles = @(
+    'loupe.ico',
+    'tray-idle.ico',
+    'tray-running.ico',
+    'tray-needs-you.ico',
+    'tray-error.ico'
+)
 # The program keeps its Insights cache in %LOCALAPPDATA%\<name>\cache (crates/core/src/cache_path.rs).
 $cacheParent = Join-Path $localAppData $Name
 $cacheDir = Join-Path $cacheParent 'cache'
@@ -414,7 +443,7 @@ $script:RemovedAnything = $false
 
 if ($Uninstall) {
     Remove-LoupeCache
-    foreach ($path in @($launcherPath, $shortcutPath)) {
+    foreach ($path in @($launcherPath, $shortcutPath, $startupShortcutPath)) {
         if (-not (Test-Path -LiteralPath $path)) {
             continue
         }
@@ -450,24 +479,68 @@ if ($Uninstall) {
 }
 
 # Prerequisites, before anything is copied.
+$sourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not [string]::IsNullOrWhiteSpace($Binary)) {
     if (-not (Test-Path -LiteralPath $Binary -PathType Leaf)) {
         Fail "The file given to --binary is not a file: $Binary"
     }
+    if ([string]::IsNullOrWhiteSpace($TrayBinary)) {
+        $TrayBinary = Join-Path (Split-Path -Parent $Binary) 'loupe-tray.exe'
+    }
+    if (-not (Test-Path -LiteralPath $TrayBinary -PathType Leaf)) {
+        Fail "The tray binary is missing: $TrayBinary (place loupe-tray.exe beside --binary or pass --tray-binary PATH)"
+    }
 } else {
+    if (-not [string]::IsNullOrWhiteSpace($TrayBinary)) {
+        Fail '--tray-binary requires --binary.'
+    }
     $cargoCommand = Get-Command cargo -ErrorAction SilentlyContinue
     if ($null -eq $cargoCommand) {
-        Write-ErrLine 'cargo is required to build loupe-term (install Rust from https://rustup.rs, or pass --binary PATH).'
+        Write-ErrLine 'cargo is required to build loupe-term and loupe-tray (install Rust from https://rustup.rs, or pass --binary PATH).'
         exit 1
     }
 }
 
-foreach ($path in @($launcherPath, $shortcutPath)) {
+$iconCandidates = @()
+if (-not [string]::IsNullOrWhiteSpace($Binary)) {
+    $iconCandidates += (Join-Path (Split-Path -Parent $Binary) 'icons')
+}
+$iconCandidates += (Join-Path $sourceDir 'icons')
+$iconCandidates += (Join-Path (Join-Path (Join-Path $sourceDir 'crates') 'tray') 'icons')
+$iconsSourceDir = ''
+foreach ($candidate in $iconCandidates) {
+    if (-not (Test-Path -LiteralPath $candidate -PathType Container)) {
+        continue
+    }
+    $allPresent = $true
+    foreach ($iconFile in $script:IconFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $candidate $iconFile) -PathType Leaf)) {
+            $allPresent = $false
+            break
+        }
+    }
+    if ($allPresent) {
+        $iconsSourceDir = $candidate
+        break
+    }
+}
+if ([string]::IsNullOrWhiteSpace($iconsSourceDir)) {
+    Fail 'Missing Loupe Windows icon set (expected icons\loupe.ico and tray-*.ico beside the release or in crates\tray\icons).'
+}
+
+$pathsToOwn = @($launcherPath, $shortcutPath)
+$writeStartupShortcut = $TrayAtLogin -or (Test-ShortcutMarker $startupShortcutPath $false)
+if ($TrayAtLogin) {
+    $pathsToOwn += $startupShortcutPath
+}
+foreach ($path in $pathsToOwn) {
     if (Test-Path -LiteralPath $path) {
         if ($path -eq $launcherPath) {
             $owned = (Test-OwnMarker $path) -or (Test-OriginalMarker $path)
-        } else {
+        } elseif ($path -eq $shortcutPath) {
             $owned = (Test-ShortcutMarker $path $false) -or (Test-ShortcutMarker $path $true)
+        } else {
+            $owned = Test-ShortcutMarker $path $false
         }
         if (-not $owned) {
             Fail "Refusing to overwrite existing file: $path"
@@ -503,11 +576,10 @@ if ([string]::IsNullOrWhiteSpace($Binary)) {
     if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
         $env:CARGO_TARGET_DIR = Join-Path (Join-Path $localAppData 'loupe-build') 'target'
     }
-    Write-ErrLine 'Building loupe-term (release)...'
-    $sourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+    Write-ErrLine 'Building loupe-term and loupe-tray (release)...'
     Push-Location $sourceDir
     try {
-        & $cargoCommand.Source build --release --locked -p loupe-term
+        & $cargoCommand.Source build --release --locked -p loupe-term -p loupe-tray
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
@@ -519,8 +591,12 @@ if ([string]::IsNullOrWhiteSpace($Binary)) {
         $targetDir = Join-Path $sourceDir $targetDir
     }
     $Binary = Join-Path (Join-Path $targetDir 'release') 'loupe-term.exe'
+    $TrayBinary = Join-Path (Join-Path $targetDir 'release') 'loupe-tray.exe'
     if (-not (Test-Path -LiteralPath $Binary -PathType Leaf)) {
         Fail "The build did not produce $Binary."
+    }
+    if (-not (Test-Path -LiteralPath $TrayBinary -PathType Leaf)) {
+        Fail "The build did not produce $TrayBinary."
     }
 }
 
@@ -531,15 +607,26 @@ if (Test-Path -LiteralPath $appDir) {
     Remove-Item -LiteralPath $appDir -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+New-Item -ItemType Directory -Force -Path $iconsDestDir | Out-Null
 
-$programTemporary = Join-Path $appDir ('.loupe-term.' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
-try {
-    Copy-Item -LiteralPath $Binary -Destination $programTemporary -Force -ErrorAction Stop
-    Move-Item -LiteralPath $programTemporary -Destination $programPath -Force -ErrorAction Stop
-} finally {
-    if (Test-Path -LiteralPath $programTemporary) {
-        Remove-Item -LiteralPath $programTemporary -Force -ErrorAction SilentlyContinue
+function Copy-FileAtomic([string]$Source, [string]$Destination) {
+    $dir = Split-Path -Parent $Destination
+    $leaf = Split-Path -Leaf $Destination
+    $temporary = Join-Path $dir ('.' + $leaf + '.' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        Copy-Item -LiteralPath $Source -Destination $temporary -Force -ErrorAction Stop
+        Move-Item -LiteralPath $temporary -Destination $Destination -Force -ErrorAction Stop
+    } finally {
+        if (Test-Path -LiteralPath $temporary) {
+            Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+        }
     }
+}
+
+Copy-FileAtomic $Binary $programPath
+Copy-FileAtomic $TrayBinary $trayProgramPath
+foreach ($iconFile in $script:IconFiles) {
+    Copy-FileAtomic (Join-Path $iconsSourceDir $iconFile) (Join-Path $iconsDestDir $iconFile)
 }
 Write-TextFileAtomic $installMarkerPath ($script:Marker + [System.Environment]::NewLine) $false
 
@@ -706,48 +793,66 @@ $windowScript = $windowScript.Replace('__STATUS_JSON_LITERAL__', $statusErrorJso
 $windowScript = $windowScript -replace "`r?`n", "`r`n"
 Write-TextFileAtomic $windowScriptPath ($windowScript + "`r`n") $true
 
-if ($script:IsWindowsPlatform) {
-    $temporaryShortcut = Join-Path $shortcutDir ('.' + $Name + '.' + [System.Guid]::NewGuid().ToString('N') + '.lnk')
-    $shell = $null
-    try {
-        $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut($temporaryShortcut)
-        $shortcut.TargetPath = $launcherPath
-        $shortcut.Arguments = '--window'
-        $shortcut.WorkingDirectory = $userProfile
-        $shortcut.IconLocation = "$programPath,0"
-        $shortcut.Description = $script:Marker
-        $shortcut.Save()
-        Move-Item -LiteralPath $temporaryShortcut -Destination $shortcutPath -Force -ErrorAction Stop
-    } finally {
-        if ($null -ne $shell) {
-            try {
-                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-            } catch {
-                [void]$_.Exception.Message
+function Write-Shortcut([string]$Path, [string]$TargetPath, [string]$Arguments, [string]$IconLocation) {
+    $directory = Split-Path -Parent $Path
+    New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    if ($script:IsWindowsPlatform) {
+        $temporaryShortcut = Join-Path $directory ('.' + $Name + '.' + [System.Guid]::NewGuid().ToString('N') + '.lnk')
+        $shell = $null
+        try {
+            $shell = New-Object -ComObject WScript.Shell
+            $shortcut = $shell.CreateShortcut($temporaryShortcut)
+            $shortcut.TargetPath = $TargetPath
+            if (-not [string]::IsNullOrEmpty($Arguments)) {
+                $shortcut.Arguments = $Arguments
+            }
+            $shortcut.WorkingDirectory = $userProfile
+            $shortcut.IconLocation = $IconLocation
+            $shortcut.Description = $script:Marker
+            $shortcut.Save()
+            Move-Item -LiteralPath $temporaryShortcut -Destination $Path -Force -ErrorAction Stop
+        } finally {
+            if ($null -ne $shell) {
+                try {
+                    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+                } catch {
+                    [void]$_.Exception.Message
+                }
+            }
+            if (Test-Path -LiteralPath $temporaryShortcut) {
+                Remove-Item -LiteralPath $temporaryShortcut -Force -ErrorAction SilentlyContinue
             }
         }
-        if (Test-Path -LiteralPath $temporaryShortcut) {
-            Remove-Item -LiteralPath $temporaryShortcut -Force -ErrorAction SilentlyContinue
+    } else {
+        # Test-only representation for PowerShell on Linux. Real Windows installs write a binary
+        # .lnk through WScript.Shell above.
+        $lines = @(
+            "# $script:Marker",
+            "TargetPath=$TargetPath"
+        )
+        if (-not [string]::IsNullOrEmpty($Arguments)) {
+            $lines += "Arguments=$Arguments"
         }
+        $lines += @(
+            "WorkingDirectory=$userProfile",
+            "IconLocation=$IconLocation"
+        )
+        Write-TextFileAtomic $Path (($lines -join "`n") + "`n") $false
     }
-} else {
-    # Test-only representation for PowerShell on Linux. Real Windows installs write a binary
-    # .lnk through WScript.Shell above.
-    $shortcutText = @(
-        "# $script:Marker",
-        "TargetPath=$launcherPath",
-        'Arguments=--window',
-        "WorkingDirectory=$userProfile",
-        "IconLocation=$programPath,0"
-    ) -join "`n"
-    Write-TextFileAtomic $shortcutPath ($shortcutText + "`n") $false
+}
+
+Write-Shortcut $shortcutPath $launcherPath '--window' "$appIconPath,0"
+if ($writeStartupShortcut) {
+    Write-Shortcut $startupShortcutPath $trayProgramPath '' "$appIconPath,0"
 }
 
 if ($AddPath) {
     Update-UserPathIfMissing
 }
-Write-OutLine "Installed $Title. Run $Name or $Name --window."
+Write-OutLine "Installed $Title. Run $Name, $Name --window, or $Name --tray."
+if ($TrayAtLogin) {
+    Write-OutLine "Added Startup shortcut: $startupShortcutPath"
+}
 if (-not (Test-PathContainsFolder $env:PATH $binDir) -and -not $AddPath) {
     $commandPath = $launcherPath
     Write-OutLine "Note: $binDir is not on your PATH, so run $commandPath or add that folder to PATH."

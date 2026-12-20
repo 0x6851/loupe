@@ -2,6 +2,46 @@
 //! console handles to the application.
 use super::{Ready, Signals};
 use crate::{ENTER_TERM, GRAPHEME_OFF, LEAVE_TERM, THEME_MODE_OFF};
+
+/// Launch the Windows system tray companion (`loupe-tray.exe`) detached so the calling
+/// console returns immediately and closing it never ends the tray watcher.
+pub fn spawn_tray(db: Option<&std::path::Path>, interval: f64, calm: bool) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    let tray = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("loupe-tray.exe")))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| std::path::PathBuf::from("loupe-tray.exe"));
+
+    let mut cmd = std::process::Command::new(&tray);
+    cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    if let Some(path) = db {
+        cmd.arg("--db").arg(path);
+    }
+    if (interval - 2.0).abs() > f64::EPSILON {
+        cmd.arg("--interval").arg(interval.to_string());
+    }
+    if calm {
+        cmd.arg("--calm");
+    }
+    cmd.spawn().map_err(|err| {
+        if err.kind() == ErrorKind::NotFound {
+            io::Error::new(
+                ErrorKind::NotFound,
+                format!(
+                    "could not find loupe-tray.exe beside loupe-term.exe ({}): reinstall Loupe or build loupe-tray",
+                    tray.display()
+                ),
+            )
+        } else {
+            err
+        }
+    })?;
+    Ok(())
+}
 use std::{
     cell::RefCell,
     io::{self, ErrorKind},

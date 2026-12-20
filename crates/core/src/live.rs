@@ -7232,6 +7232,14 @@ pub fn spawn(
 ) -> Handle {
     spawn_inner(path, None, interval, std::convert::identity, wake)
 }
+/// A background observer that keeps only the read-only status projection.
+pub fn spawn_status(
+    path: impl AsRef<Path>,
+    interval: Duration,
+    wake: impl Fn() + Send + 'static,
+) -> Handle {
+    spawn_inner(path, None, interval, Reader::status_only, wake)
+}
 pub fn spawn_with_reader(
     path: impl AsRef<Path>,
     reader: Reader,

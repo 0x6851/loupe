@@ -1223,14 +1223,37 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let Ok(Command::Interactive {
-            database,
-            interval,
-            calm,
-            theme: flag,
-        }) = product::parse(&args)
-        else {
-            unreachable!("product::headless answers every other command");
+        let (database, interval, calm, flag) = match product::parse(&args) {
+            Ok(Command::Tray {
+                database,
+                interval,
+                calm,
+            }) => {
+                #[cfg(windows)]
+                {
+                    let explicit_db = match &database {
+                        Database::Path {
+                            path,
+                            origin: Origin::Db,
+                        } => Some(path.as_path()),
+                        _ => None,
+                    };
+                    platform::spawn_tray(explicit_db, interval, calm)?;
+                    return Ok(());
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (database, interval, calm);
+                    unreachable!("--tray is rejected off Windows by product::parse");
+                }
+            }
+            Ok(Command::Interactive {
+                database,
+                interval,
+                calm,
+                theme: flag,
+            }) => (database, interval, calm, flag),
+            _ => unreachable!("product::headless answers every other command"),
         };
         #[cfg(unix)]
         product::ensure_terminal();

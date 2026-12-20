@@ -86,10 +86,19 @@ pub const TELEMETRY_USAGE: &str = "  --telemetry-check what T3 Code sends about 
                     (--json, --demo, --wide, --compact, --narrow, --theme)
 ";
 
+/// What `--help` adds for the Windows system tray: product-only, Windows-only.
+pub const TRAY_USAGE: &str = if cfg!(windows) {
+    "  --tray            start the Windows system tray watcher (--db, --interval,
+                    --calm to turn off needs-you notifications)
+"
+} else {
+    ""
+};
+
 /// `--help`: the original's text, and the theme and report options where they are on.
 pub fn usage(themes: bool) -> String {
     if themes {
-        format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}")
+        format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}{TRAY_USAGE}")
     } else {
         USAGE.to_owned()
     }
@@ -133,6 +142,8 @@ pub enum Command {
     Recap { database: Database, now: Option<f64>, period: recap::Which, json: bool, size: Option<recap_view::Size>, theme: Option<String> },
     /// `--telemetry-check`: read-only check of T3 Code telemetry config and opt-outs.
     TelemetryCheck { demo: bool, now: Option<f64>, json: bool, size: Option<recap_view::Size>, theme: Option<String> },
+    /// `--tray`: start the Windows system tray watcher (`loupe-tray.exe`) detached.
+    Tray { database: Database, interval: f64, calm: bool },
 }
 
 /// A usage error: `message`, a blank line, then [`USAGE`] on stderr, exiting 2.
@@ -156,6 +167,8 @@ pub struct Environment {
     pub animations_off: Option<bool>,
     /// The product's themes, and their options, are on: not under `LOUPE_NO_THEMES`.
     pub themes: bool,
+    /// Windows-only options (such as `--tray`) are recognized.
+    pub windows: bool,
 }
 
 impl Environment {
@@ -165,6 +178,7 @@ impl Environment {
             home: crate::platform::home_dir(),
             animations_off: None,
             themes: !theme::disabled(),
+            windows: cfg!(windows),
         }
     }
 }
@@ -317,6 +331,7 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
     let mut version = false;
     let mut tools_flag = false;
     let mut telemetry_flag = false;
+    let mut tray_flag = false;
     let (mut json, mut wide, mut compact, mut narrow) = (false, false, false, false);
     let mut i = 0;
     let (mut trace, mut trace_target) = (false, None::<String>);
@@ -353,6 +368,9 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
                 "--tools" if env.themes => boolean(&mut tools_flag)?,
                 // And Telemetry Check.
                 "--telemetry-check" if env.themes => boolean(&mut telemetry_flag)?,
+                // Windows-only tray launcher: rejected as an unknown option off Windows
+                // and under LOUPE_NO_THEMES=1.
+                "--tray" if env.themes && env.windows => boolean(&mut tray_flag)?,
                 "--this-week" if env.themes => boolean(&mut this_week)?,
                 "--month" if env.themes => boolean(&mut month)?,
                 "--this-month" if env.themes => boolean(&mut this_month)?,
@@ -433,6 +451,40 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
             origin,
         }
     };
+    let interval = interval(Some(&interval_raw));
+    if tray_flag {
+        if demo {
+            return Err(UsageError(
+                "--tray watches T3's database: leave out --demo".into(),
+            ));
+        }
+        if recap
+            || tools_flag
+            || trace
+            || telemetry_flag
+            || once
+            || watch
+            || status
+            || this_week
+            || month
+            || this_month
+            || json
+            || wide
+            || compact
+            || narrow
+            || theme.is_some()
+            || now_ms.is_some()
+        {
+            return Err(UsageError(
+                "--tray goes with --db, --interval and --calm only".into(),
+            ));
+        }
+        return Ok(Command::Tray {
+            database,
+            interval,
+            calm,
+        });
+    }
     if telemetry_flag {
         if explicit {
             return Err(UsageError(
@@ -479,7 +531,6 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
         }
         return Ok(Command::Trace { database, now: now_ms, target: trace_target, json, theme });
     }
-    let interval = interval(Some(&interval_raw));
     if recap && tools_flag {
         return Err(UsageError("--recap and --tools cannot be used together".into()));
     }
@@ -580,6 +631,12 @@ fn string_value(
             "Option '{flag} <value>' argument missing"
         ))),
     }
+}
+
+/// `Math.max(0.5, Number(raw) || 2)`. Exposed so other front doors (such as `loupe-tray`)
+/// parse `--interval` by the exact same rule as `loupe`.
+pub fn parse_interval(raw: Option<&str>) -> f64 {
+    interval(raw)
 }
 
 /// `Math.max(0.5, Number(raw) || 2)`.
@@ -781,9 +838,9 @@ pub fn headless() -> Result<bool, Box<dyn std::error::Error>> {
             }
             Ok(true)
         }
-        // The caller presents. A terminal presenter calls `ensure_terminal` first; a window
-        // does not need one.
-        Command::Interactive { .. } => Ok(false),
+        // The caller presents or launches the Windows tray. A terminal presenter calls
+        // `ensure_terminal` first; `--tray` and a window do not need one.
+        Command::Interactive { .. } | Command::Tray { .. } => Ok(false),
     }
 }
 
@@ -1504,6 +1561,7 @@ mod tests {
             home: Some(home.into()),
             animations_off: Some(false),
             themes: false,
+            windows: false,
         }
     }
 
@@ -1548,8 +1606,51 @@ mod tests {
             assert_eq!(parse_in(&args(&[flag]), &env("/tmp/home", None)), Err(UsageError(format!("Unknown option '{flag}'"))));
         }
         assert_eq!(usage(false), USAGE);
-        assert_eq!(usage(true), format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}"));
-        assert!(THEME_USAGE.lines().chain(RECAP_USAGE.lines()).chain(TRACE_USAGE.lines()).chain(TELEMETRY_USAGE.lines()).all(|l| l.chars().count() <= 80));
+        assert_eq!(usage(true), format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}{TRAY_USAGE}"));
+        assert!(THEME_USAGE.lines().chain(RECAP_USAGE.lines()).chain(TRACE_USAGE.lines()).chain(TELEMETRY_USAGE.lines()).chain(TRAY_USAGE.lines()).all(|l| l.chars().count() <= 80));
+    }
+
+    #[test]
+    fn tray_is_windows_and_product_only_and_honors_interval_and_calm() {
+        let win = Environment { themes: true, windows: true, ..env("/tmp/home", None) };
+        let non_win = Environment { themes: true, windows: false, ..env("/tmp/home", None) };
+        let no_themes_win = Environment { themes: false, windows: true, ..env("/tmp/home", None) };
+
+        // Off Windows or under LOUPE_NO_THEMES=1, --tray is an unknown option.
+        assert_eq!(
+            parse_in(&args(&["--tray"]), &non_win),
+            Err(UsageError("Unknown option '--tray'".into()))
+        );
+        assert_eq!(
+            parse_in(&args(&["--tray"]), &no_themes_win),
+            Err(UsageError("Unknown option '--tray'".into()))
+        );
+
+        // On Windows with themes enabled, --tray honors --db, --interval, and --calm.
+        match parse_in(&args(&["--tray", "--interval", "5", "--calm", "--db", "/tmp/t3.sqlite"]), &win).unwrap() {
+            Command::Tray { database, interval, calm } => {
+                assert_eq!(database, Database::Path { path: PathBuf::from("/tmp/t3.sqlite"), origin: Origin::Db });
+                assert_eq!(interval, 5.0);
+                assert!(calm);
+            }
+            other => panic!("expected tray, got {other:?}"),
+        }
+        match parse_in(&args(&["--tray"]), &win).unwrap() {
+            Command::Tray { interval, calm, .. } => {
+                assert_eq!(interval, 2.0);
+                assert!(!calm);
+            }
+            other => panic!("expected tray, got {other:?}"),
+        }
+
+        // Rejects --demo and incompatible mode flags.
+        assert!(parse_in(&args(&["--tray", "--demo"]), &win).is_err());
+        for flag in ["--once", "--status", "--watch", "--recap", "--tools", "--trace", "--telemetry-check", "--theme=paper", "--json"] {
+            assert!(
+                parse_in(&args(&["--tray", flag]), &win).is_err(),
+                "--tray should reject {flag}"
+            );
+        }
     }
 
     #[test]
