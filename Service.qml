@@ -15,13 +15,23 @@ Item {
   // Last status from the watcher (see Status.parse), an unavailable status when
   // the watcher cannot run, or null until its first line.
   property var status: null
+  // Waiting-agent baseline for "Needs you" desktop notifications. Kept across
+  // transient watcher errors and restarts so already-waiting agents never re-fire.
+  property var waitingState: null
   readonly property string launcher: Quickshell.env("HOME") + "/.local/bin/loupe"
+  readonly property string pluginId: root.manifest && root.manifest.id ? String(root.manifest.id) : "0xbreadguy.loupe"
+  readonly property bool notifyEnabled: Status.notifyEnabled(root.shell ? root.shell.barConfig : null, root.pluginId)
   property bool started: false // the current watcher run got as far as starting
   property bool restarting: false // a stop asked for by restart(), not a failure
 
   function openDashboard() {
     // Fixed argv, no shell: the launcher focuses an open dashboard or opens one.
     Quickshell.execDetached([root.launcher, "--window"])
+  }
+
+  function sendNotification(notice) {
+    // Fixed argv over D-Bus, no shell: normal urgency under "Loupe" so DND is respected.
+    Quickshell.execDetached(Status.notifyCommand(notice))
   }
 
   function restart() {
@@ -40,7 +50,13 @@ Item {
     stdout: SplitParser {
       onRead: function(data) {
         var next = Status.parse(data)
-        if (next) root.status = next
+        if (!next) return
+        root.status = next
+        var step = Status.needsYouNotices(root.waitingState, next)
+        root.waitingState = step.state
+        if (root.notifyEnabled) {
+          for (var i = 0; i < step.notices.length; i++) root.sendNotification(step.notices[i])
+        }
       }
     }
     onStarted: root.started = true

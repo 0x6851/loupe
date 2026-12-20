@@ -233,7 +233,11 @@ writes to it, and it makes no network connections.
   process that checks the database and WAL file sizes and modification times
   every two seconds. It rereads after a change and at least every 30 seconds (so the failed-call
   count ages out) and prints only when the status changes. If that process
-  can't start or stops, the widget tries again every 15 seconds.
+  can't start or stops, the widget tries again every 15 seconds. When an agent
+  starts waiting on you (and `notify` is enabled), the widget sends a local
+  normal-urgency desktop notification over `org.freedesktop.Notifications`
+  carrying only `"Needs you"` and the sanitized thread title (never prompts or
+  message text), so Do Not Disturb applies.
 - **The window on Windows:** `install.ps1`'s launcher opens the dashboard in
   Windows Terminal (a second launch reuses the same named window), or in a new
   console window when Windows Terminal isn't installed.

@@ -398,6 +398,11 @@ machine with a broken opt-out so you can inspect the layout first.
   While agents work it spins on the dashboard's beat with their count before
   it; with animations off it holds one lit frame, so running never looks idle.
 - A `◆` with a count in the bar's alert color when one needs you.
+- A desktop notification (`Needs you`, with the thread title as the body) when an
+  agent starts waiting on you. Agents already waiting when the watcher starts
+  don't notify, and finished, failed or stopped tasks never notify. It respects
+  Do Not Disturb, sends no prompts or message text, and can be turned off in
+  the widget's settings (`notify`).
 - An alert icon at full strength when it can't see T3: no dashboard installed
   yet, no T3 database, or a watcher that stopped. Its card says which, in
   plain words. It keeps retrying on its own, and it's never hidden, so a broken

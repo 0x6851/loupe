@@ -14,8 +14,9 @@ import { EPOCH, ROOT, agent } from "./fixtures.ts"
 // Opt-in: with T3_RECORD set, export-status.ts turns this run into the recorded fixture.
 import { recordCase } from "./record.ts"
 
-// Strip only additive numeric fields, preserving legacy JSON bytes and surrogate escapes.
-const legacy = (s: string) => s.replace(/,"openAsks":\d+,"estimatedAsks":\d+/g, "")
+// Strip only additive product fields (`openAsks`, `estimatedAsks`, per-agent `id`),
+// preserving legacy JSON bytes and surrogate escapes.
+const legacy = (s: string) => s.replace(/,"openAsks":\d+,"estimatedAsks":\d+(?:,"id":"(?:\\.|[^"\\])*")?/g, "")
 const binary = resolve(process.argv[2] ?? process.env.T3_NATIVE_BINARY ?? join(ROOT, "..", "target/release/loupe-core"))
 const dir = mkdtempSync(join(tmpdir(), "t3-status-parity-"))
 const home = join(dir, "empty-t3-home")

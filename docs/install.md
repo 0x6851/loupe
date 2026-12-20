@@ -73,7 +73,9 @@ also build and install straight from it:
 
 Hide the widget while nothing runs with
 `omarchy bar set 0xbreadguy.loupe hideWhenIdle true --json`. The alert
-icon stays visible either way.
+icon stays visible either way. Turn off "Needs you" desktop notifications with
+`omarchy bar set 0xbreadguy.loupe notify false --json` (they are on by default
+and respect Do Not Disturb).
 
 ## macOS (preview)
 

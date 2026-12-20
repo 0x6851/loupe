@@ -1,7 +1,7 @@
 //! `--status`: the Omarchy bar widget's one-line JSON.
 //!
 //! Legacy fields match `oracle/src/status.ts` (the frozen oracle) byte for byte;
-//! `openAsks` and `estimatedAsks` are additive product fields. The line is built
+//! `openAsks`, `estimatedAsks`, and per-agent `id` are additive product fields. The line is built
 //! by hand rather than through `serde_json` because three details have to match exactly:
 //! key order, `JSON.stringify` number formatting (`1`, `0.5`, `0.07`, `null`), and
 //! `JSON.stringify` string escaping after JavaScript's UTF-16 `.slice()`.
@@ -105,6 +105,8 @@ pub fn status(snap: &Snapshot, now: f64) -> String {
         out.push_str(&open_asks(a).to_string());
         out.push_str(",\"estimatedAsks\":");
         out.push_str(&a.estimated_asks.to_string());
+        out.push_str(",\"id\":");
+        push_js(&mut out, &a.id);
         out.push('}');
     }
     out.push_str("],\"openAsks\":");
@@ -683,6 +685,32 @@ mod tests {
         let empty: serde_json::Value = serde_json::from_str(&status(&Snapshot::default(), 0.0)).unwrap();
         assert_eq!(empty["openAsks"], 0);
         assert_eq!(empty["estimatedAsks"], 0);
+    }
+
+    #[test]
+    fn emits_escaped_agent_ids_for_shown_agents() {
+        let first = Agent {
+            id: "thread-\"1\"\\sub".into(),
+            kind: "thread".into(),
+            title: "Same title".into(),
+            status: "waiting".into(),
+            started: Some("2026-11-14T00:00:02.000Z".into()),
+            ..Default::default()
+        };
+        let second = Agent {
+            id: "thread-2\nline".into(),
+            kind: "subagent".into(),
+            title: "Same title".into(),
+            status: "running".into(),
+            started: Some("2026-11-14T00:00:01.000Z".into()),
+            ..Default::default()
+        };
+        let snap = Snapshot { agents: vec![second.into(), first.into()], ..Default::default() };
+        let value: serde_json::Value = serde_json::from_str(&status(&snap, 0.0)).unwrap();
+        assert_eq!(value["agents"][0]["id"], "thread-\"1\"\\sub");
+        assert_eq!(value["agents"][0]["state"], "waiting");
+        assert_eq!(value["agents"][1]["id"], "thread-2\nline");
+        assert_eq!(value["agents"][1]["state"], "running");
     }
 
     fn temp_path(name: &str) -> PathBuf {

@@ -255,8 +255,8 @@ pub fn numbers_digest(numbers: &[impl std::fmt::Display]) -> String {
     fnv1a(&text.join(","))
 }
 
-// Remove only the two numeric product extensions; retain every legacy byte,
-// including lone UTF-16 surrogate escapes.
+// Remove only the additive product extensions (`openAsks`, `estimatedAsks`, and
+// per-agent `id`); retain every legacy byte, including lone UTF-16 surrogate escapes.
 pub fn legacy_status(line: &str) -> String {
     let marker = ",\"openAsks\":";
     let mut result = String::new();
@@ -269,7 +269,28 @@ pub fn legacy_status(line: &str) -> String {
             result.push_str(marker); rest = tail; continue;
         };
         let n = tail.bytes().take_while(u8::is_ascii_digit).count();
-        rest = &tail[n..];
+        let tail = &tail[n..];
+        if let Some(after_key) = tail.strip_prefix(",\"id\":\"") {
+            let bytes = after_key.as_bytes();
+            let mut j = 0;
+            let mut found_end = None;
+            while j < bytes.len() {
+                match bytes[j] {
+                    b'\\' => j += 2,
+                    b'"' => {
+                        found_end = Some(j + 1);
+                        break;
+                    }
+                    _ => j += 1,
+                }
+            }
+            rest = match found_end {
+                Some(end) => &after_key[end..],
+                None => tail,
+            };
+        } else {
+            rest = tail;
+        }
     }
     result.push_str(rest);
     result

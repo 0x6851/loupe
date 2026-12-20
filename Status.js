@@ -57,6 +57,7 @@ function parse(line) {
     var a = list[i] || {}
     var ctx = Number(a.ctx)
     agents.push({
+      id: typeof a.id === "string" ? a.id.slice(0, 256) : "",
       title: plain(a.title, 60) || "Untitled",
       state: STATES[a.state] === true ? a.state : "running",
       ctx: a.ctx === null || a.ctx === undefined || !isFinite(ctx) ? null : Math.max(0, Math.min(1, ctx)),
@@ -152,4 +153,104 @@ function geminiHue(named) {
   for (var i = 0; i < candidates.length; i++)
     if (readsBlue(candidates[i]) && nearest(candidates[i]) >= 12) return candidates[i]
   return GEMINI_STOCK.reduce(function (best, c) { return nearest(c) > nearest(best) ? c : best })
+}
+
+var NEEDS_YOU_TITLE = "Needs you"
+
+// Read a per-widget option from Omarchy's shell.barConfig layout object.
+function barSetting(barConfig, pluginId, key, fallback) {
+  var layout = barConfig && barConfig.layout
+  if (!layout || typeof layout !== "object") return fallback
+  var sections = Object.keys(layout)
+  for (var i = 0; i < sections.length; i++) {
+    var list = layout[sections[i]]
+    if (!Array.isArray(list)) continue
+    for (var j = 0; j < list.length; j++) {
+      var entry = list[j]
+      if (!entry || typeof entry !== "object" || entry.id !== pluginId) continue
+      if (Object.prototype.hasOwnProperty.call(entry, key) && entry[key] !== undefined && entry[key] !== null) {
+        return entry[key]
+      }
+      return fallback
+    }
+  }
+  return fallback
+}
+
+// On by default. Accepts boolean values (from `omarchy bar set ... --json` or
+// the settings UI) and string `"true"`/`"false"` if `--json` was omitted.
+function notifyEnabled(barConfig, pluginId) {
+  var value = barSetting(barConfig, pluginId, "notify", true)
+  if (typeof value === "boolean") return value
+  if (typeof value === "string") {
+    var lower = value.trim().toLowerCase()
+    if (lower === "true") return true
+    if (lower === "false") return false
+  }
+  return true
+}
+
+// Thread title only, sanitized for desktop notification daemons (mako Pango and
+// Omarchy's notification markup parser). `<`/`>` are already neutralized by plain().
+function notificationBody(title) {
+  return (plain(title, 60) || "Untitled").replace(/&/g, "&amp;")
+}
+
+// Fixed argv for org.freedesktop.Notifications.Notify via busctl. Uses app name
+// "Loupe" and normal urgency (1) so Do Not Disturb is never bypassed on mako or
+// omarchy.notifications, and places `--` before `call` so leading-dash titles are
+// never parsed as CLI options.
+function notifyCommand(notice) {
+  var title = notice && typeof notice.title === "string" && notice.title ? notice.title : NEEDS_YOU_TITLE
+  var body = notice && typeof notice.body === "string" && notice.body ? notice.body : "Untitled"
+  return [
+    "busctl", "--user", "--", "call",
+    "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+    "Loupe", "0", "loupe", title, body,
+    "0",
+    "2", "urgency", "y", "1", "desktop-entry", "s", "loupe",
+    "-1"
+  ]
+}
+
+// Track which agents are waiting and emit a notice only when an agent starts
+// needing you. The first valid status seeds the baseline silently; errors keep
+// the previous baseline so transient failures or watcher restarts don't re-fire.
+function needsYouNotices(prev, status) {
+  if (!status || status.error) return { state: prev, notices: [] }
+  var agents = Array.isArray(status.agents) ? status.agents : []
+  var nextIds = Object.create(null)
+  var waitingCount = 0
+  var hasIds = false
+  var added = []
+  for (var i = 0; i < agents.length; i++) {
+    var a = agents[i]
+    if (!a || a.state !== "waiting") continue
+    waitingCount++
+    var hasId = typeof a.id === "string" && a.id.length > 0
+    if (hasId) hasIds = true
+    var key = hasId ? "id:" + a.id : "title:" + a.title
+    if (nextIds[key] === true) continue
+    nextIds[key] = true
+    if (!prev) continue
+    var seen = prev.ids[key] === true
+      || (!prev.hasIds && hasId && prev.ids["title:" + a.title] === true)
+    if (!seen) added.push({ title: NEEDS_YOU_TITLE, body: notificationBody(a.title) })
+  }
+  var nextState = {
+    ids: nextIds,
+    hasIds: waitingCount > 0 ? hasIds : (prev ? prev.hasIds : false),
+    waiting: status.waiting,
+    overflow: status.waiting > waitingCount
+  }
+  if (!prev) return { state: nextState, notices: [] }
+  if (prev.overflow) {
+    // When more than 8 agents were waiting, an agent clearing can promote a
+    // previously hidden waiting agent into the top 8. Only emit up to the net
+    // increase in waiting count so overflow promotions never fire false alerts.
+    var allowed = Math.max(0, status.waiting - prev.waiting)
+    return { state: nextState, notices: added.slice(0, allowed) }
+  }
+  return { state: nextState, notices: added }
 }
