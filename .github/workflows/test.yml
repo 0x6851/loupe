@@ -2,9 +2,9 @@ name: test
 
 # One required check, `Check`, at the end. Everything before it runs side by side:
 #
-#   changes ──┬── harness, tests ×2, windows-cross, windows-build ── windows-test ×4
+#   changes ──┬── harness, tests ×2, windows-cross, windows-build ── windows-test ×4, macos
 #             └── build ── gate: engine, grid-widths, grid-states, caps, tmux ×3
-#   static, windows-installer and (on main) macos start at once.
+#   static and windows-installer start at once.
 #
 # `changes` (.github/scripts/ci-changes.py) picks the lanes a pull request can affect and fails
 # open; pushes and hand-started runs check everything. The groups are the ones in
@@ -378,12 +378,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: pwsh -NoProfile -File checks/scripts/install-windows-test.ps1
 
-  # macOS on every push to main, and by hand. It builds the preview and runs the workspace
-  # tests, including the presenter on a PTY.
+  # macOS on every push to main, on pull requests that touch Rust or macOS packaging, and by hand.
+  # Builds the dashboard and Loupe.app menu bar bundle on macos-15, runs workspace tests, and verifies
+  # packaging (otool -L, minos 11.0, ad-hoc codesign).
   macos:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.macos)
-    runs-on: macos-latest
-    timeout-minutes: 20
+    needs: changes
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.macos) || (github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true')
+    runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - name: Point T3CODE_HOME at an empty folder
@@ -414,6 +416,9 @@ jobs:
       - name: cargo test
         shell: bash
         run: cargo test --release --locked --no-fail-fast
+      - name: Package and verify Loupe.app (native slice)
+        shell: bash
+        run: checks/scripts/package-macos.sh --native-only
 
   check:
     name: Check
@@ -435,7 +440,7 @@ jobs:
       - name: The verdict
         env:
           NEEDS: ${{ toJSON(needs) }}
-          MACOS: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.macos) }}
+          MACOS: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.macos) || (github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true') }}
         run: |
           python3 .github/scripts/ci-check.py --self-test
           python3 .github/scripts/ci-check.py reports

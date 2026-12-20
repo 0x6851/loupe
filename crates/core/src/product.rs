@@ -95,10 +95,19 @@ pub const TRAY_USAGE: &str = if cfg!(windows) {
     ""
 };
 
+/// What `--help` adds for the macOS menu bar watcher: product-only, macOS-only.
+pub const MENUBAR_USAGE: &str = if cfg!(target_os = "macos") {
+    "  --menubar         start the macOS menu bar watcher (--db, --interval,
+                    --calm to turn off needs-you notifications)
+"
+} else {
+    ""
+};
+
 /// `--help`: the original's text, and the theme and report options where they are on.
 pub fn usage(themes: bool) -> String {
     if themes {
-        format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}{TRAY_USAGE}")
+        format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}{TRAY_USAGE}{MENUBAR_USAGE}")
     } else {
         USAGE.to_owned()
     }
@@ -144,6 +153,8 @@ pub enum Command {
     TelemetryCheck { demo: bool, now: Option<f64>, json: bool, size: Option<recap_view::Size>, theme: Option<String> },
     /// `--tray`: start the Windows system tray watcher (`loupe-tray.exe`) detached.
     Tray { database: Database, interval: f64, calm: bool },
+    /// `--menubar`: start the macOS menu bar watcher (`Loupe.app` / `loupe-menubar`) detached.
+    Menubar { database: Database, interval: f64, calm: bool },
 }
 
 /// A usage error: `message`, a blank line, then [`USAGE`] on stderr, exiting 2.
@@ -169,6 +180,8 @@ pub struct Environment {
     pub themes: bool,
     /// Windows-only options (such as `--tray`) are recognized.
     pub windows: bool,
+    /// macOS-only options (such as `--menubar`) are recognized.
+    pub macos: bool,
 }
 
 impl Environment {
@@ -179,6 +192,7 @@ impl Environment {
             animations_off: None,
             themes: !theme::disabled(),
             windows: cfg!(windows),
+            macos: cfg!(target_os = "macos"),
         }
     }
 }
@@ -332,6 +346,7 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
     let mut tools_flag = false;
     let mut telemetry_flag = false;
     let mut tray_flag = false;
+    let mut menubar_flag = false;
     let (mut json, mut wide, mut compact, mut narrow) = (false, false, false, false);
     let mut i = 0;
     let (mut trace, mut trace_target) = (false, None::<String>);
@@ -371,6 +386,9 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
                 // Windows-only tray launcher: rejected as an unknown option off Windows
                 // and under LOUPE_NO_THEMES=1.
                 "--tray" if env.themes && env.windows => boolean(&mut tray_flag)?,
+                // macOS-only menu bar launcher: rejected as an unknown option off macOS
+                // and under LOUPE_NO_THEMES=1.
+                "--menubar" if env.themes && env.macos => boolean(&mut menubar_flag)?,
                 "--this-week" if env.themes => boolean(&mut this_week)?,
                 "--month" if env.themes => boolean(&mut month)?,
                 "--this-month" if env.themes => boolean(&mut this_month)?,
@@ -462,6 +480,7 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
             || tools_flag
             || trace
             || telemetry_flag
+            || menubar_flag
             || once
             || watch
             || status
@@ -480,6 +499,39 @@ pub fn parse_in(args: &[String], env: &Environment) -> Result<Command, UsageErro
             ));
         }
         return Ok(Command::Tray {
+            database,
+            interval,
+            calm,
+        });
+    }
+    if menubar_flag {
+        if demo {
+            return Err(UsageError(
+                "--menubar watches T3's database: leave out --demo".into(),
+            ));
+        }
+        if recap
+            || tools_flag
+            || trace
+            || telemetry_flag
+            || once
+            || watch
+            || status
+            || this_week
+            || month
+            || this_month
+            || json
+            || wide
+            || compact
+            || narrow
+            || theme.is_some()
+            || now_ms.is_some()
+        {
+            return Err(UsageError(
+                "--menubar goes with --db, --interval and --calm only".into(),
+            ));
+        }
+        return Ok(Command::Menubar {
             database,
             interval,
             calm,
@@ -838,9 +890,10 @@ pub fn headless() -> Result<bool, Box<dyn std::error::Error>> {
             }
             Ok(true)
         }
-        // The caller presents or launches the Windows tray. A terminal presenter calls
-        // `ensure_terminal` first; `--tray` and a window do not need one.
-        Command::Interactive { .. } | Command::Tray { .. } => Ok(false),
+        // The caller presents or launches the Windows tray / macOS menu bar watcher.
+        // A terminal presenter calls `ensure_terminal` first; `--tray`, `--menubar` and a window
+        // do not need one.
+        Command::Interactive { .. } | Command::Tray { .. } | Command::Menubar { .. } => Ok(false),
     }
 }
 
@@ -1562,6 +1615,7 @@ mod tests {
             animations_off: Some(false),
             themes: false,
             windows: false,
+            macos: false,
         }
     }
 
@@ -1606,8 +1660,48 @@ mod tests {
             assert_eq!(parse_in(&args(&[flag]), &env("/tmp/home", None)), Err(UsageError(format!("Unknown option '{flag}'"))));
         }
         assert_eq!(usage(false), USAGE);
-        assert_eq!(usage(true), format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}{TRAY_USAGE}"));
-        assert!(THEME_USAGE.lines().chain(RECAP_USAGE.lines()).chain(TRACE_USAGE.lines()).chain(TELEMETRY_USAGE.lines()).chain(TRAY_USAGE.lines()).all(|l| l.chars().count() <= 80));
+        assert_eq!(usage(true), format!("{USAGE}{THEME_USAGE}{RECAP_USAGE}{TOOLS_USAGE}{TRACE_USAGE}{TELEMETRY_USAGE}{TRAY_USAGE}{MENUBAR_USAGE}"));
+        assert!(THEME_USAGE.lines().chain(RECAP_USAGE.lines()).chain(TRACE_USAGE.lines()).chain(TELEMETRY_USAGE.lines()).chain(TRAY_USAGE.lines()).chain(MENUBAR_USAGE.lines()).all(|l| l.chars().count() <= 80));
+    }
+
+    #[test]
+    fn menubar_is_macos_and_product_only_and_honors_interval_and_calm() {
+        let mac = Environment { themes: true, macos: true, ..env("/tmp/home", None) };
+        let non_mac = Environment { themes: true, macos: false, ..env("/tmp/home", None) };
+        let no_themes_mac = Environment { themes: false, macos: true, ..env("/tmp/home", None) };
+
+        assert_eq!(
+            parse_in(&args(&["--menubar"]), &non_mac),
+            Err(UsageError("Unknown option '--menubar'".into()))
+        );
+        assert_eq!(
+            parse_in(&args(&["--menubar"]), &no_themes_mac),
+            Err(UsageError("Unknown option '--menubar'".into()))
+        );
+
+        match parse_in(&args(&["--menubar", "--interval", "5", "--calm", "--db", "/tmp/t3.sqlite"]), &mac).unwrap() {
+            Command::Menubar { database, interval, calm } => {
+                assert_eq!(database, Database::Path { path: PathBuf::from("/tmp/t3.sqlite"), origin: Origin::Db });
+                assert_eq!(interval, 5.0);
+                assert!(calm);
+            }
+            other => panic!("expected menubar, got {other:?}"),
+        }
+        match parse_in(&args(&["--menubar"]), &mac).unwrap() {
+            Command::Menubar { interval, calm, .. } => {
+                assert_eq!(interval, 2.0);
+                assert!(!calm);
+            }
+            other => panic!("expected menubar, got {other:?}"),
+        }
+
+        assert!(parse_in(&args(&["--menubar", "--demo"]), &mac).is_err());
+        for flag in ["--once", "--status", "--watch", "--recap", "--tools", "--trace", "--telemetry-check", "--theme=paper", "--json"] {
+            assert!(
+                parse_in(&args(&["--menubar", flag]), &mac).is_err(),
+                "--menubar should reject {flag}"
+            );
+        }
     }
 
     #[test]

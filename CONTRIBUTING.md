@@ -28,6 +28,8 @@ crates/term/          loupe-term: the terminal presenter, and the program that i
                       installed. It turns the grid into terminal output and keys into actions.
 crates/tray/          loupe-tray: the Windows system tray front end (GUI subsystem, no
                       console window) and its shipped .ico icon set.
+crates/menubar/       loupe-menubar: the macOS menu bar front end (`Loupe.app`,
+                      AppKit + UserNotifications) and its shipped `.icns` icon.
 oracle/               The original TypeScript app. The reference. Do not edit it to make a
                       check pass.
 checks/scripts/       The comparisons, and the generators for their inputs
@@ -220,7 +222,7 @@ Contributions are under the repository's license, MIT.
 
 `.github/workflows/linux-release.yml` is started by hand. It builds an archive for x86-64 and ARM Linux (the program, `install.sh`, `loupe.svg`, the license, the third-party notices and a build record) and keeps it as the run's artifact. `checks/scripts/package-linux.sh` does the same for the machine it runs on.
 
-`.github/workflows/macos-release.yml` is started by hand too. It runs `checks/scripts/package-macos.sh`, which builds one universal macOS program (minimum macOS 11.0, ad hoc signed) and archives it without `install.sh`; `--native-only` builds just the Mac it runs on.
+`.github/workflows/macos-release.yml` is started by hand too. It runs `checks/scripts/package-macos.sh`, which builds universal macOS `loupe-term` and `Loupe.app` (`loupe-menubar`) binaries (minimum macOS 11.0, ad hoc signed) and archives them without `install.sh`; `--native-only` builds just the Mac it runs on.
 
 `.github/workflows/windows-release.yml` is started by hand too. It runs `checks/scripts/package-windows.ps1` for `x86_64-pc-windows-msvc` on `windows-latest` and `aarch64-pc-windows-msvc` on `windows-11-arm`, and keeps each zip plus its `SHA256SUMS` as the run's artifact. Nothing is published. GitHub only starts a workflow by hand once it is on the default branch; until then, try it from a throwaway branch with a `push` trigger added. The C runtime is linked statically (`.cargo/config.toml`), so `loupe-term.exe` imports only Windows system DLLs; check with `llvm-objdump -p` after changing the build.
 

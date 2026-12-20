@@ -1,0 +1,18 @@
+# macOS menu bar front door for loupe-core (`Loupe.app` / `loupe-menubar`).
+# Links AppKit and UserNotifications only in this crate so `loupe-term` stays
+# strictly `/usr/lib/*.dylib`-only.
+[package]
+name = "loupe-menubar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+loupe-core = { path = "../core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

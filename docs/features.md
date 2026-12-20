@@ -436,3 +436,28 @@ and puts the same live status in the notification area:
   already waiting at startup are not re-notified—and respects Windows Focus
   Assist (`NIIF_RESPECT_QUIET_TIME`). Clicking the notification opens the
   thread in T3 Code. Pass `--calm` to turn notifications off.
+
+### The macOS menu bar item
+
+On macOS, `Loupe.app` (also launchable with `loupe --menubar`) puts the same
+live status in the macOS menu bar as an accessory app (`LSUIElement`, no Dock
+icon):
+
+- **State icons matching the bar widget and Windows tray:** a dim dot cell when
+  nothing is running, a lit dot cell with the running count while agents work
+  (both template images adapting to light and dark menu bars), a crimson diamond
+  with the count when an agent needs you, and a full-strength warning triangle
+  when Loupe can't see T3's database so a broken monitor never looks quiet.
+- **Dropdown menu:** lists agents that need you first, then running ones
+  (newest first, up to eight; click a thread to jump straight into T3 Code,
+  disabled under `--db`), plus **Open the dashboard**, a
+  **Needs-you notifications** toggle, and **Quit Loupe**. Hovering shows the
+  same one-line summary as Omarchy and Windows.
+- **Needs-you notifications:** on by default. Sends a native
+  `UNUserNotificationCenter` notification titled `Needs you` (with only the
+  sanitized thread title as its body, never prompts or message text) only when a
+  thread *starts* needing you—threads already waiting at startup or across
+  transient read errors are not re-notified—and respects macOS Focus / Do Not
+  Disturb. Clicking a notification opens the thread in T3 Code (unless started
+  with `--db`). Pass `--calm` to start with notifications off, or toggle them
+  from the menu.

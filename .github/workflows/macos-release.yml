@@ -1,7 +1,7 @@
 name: macOS release artifacts
 
-# Builds the macOS release archive (one universal program for Apple silicon and Intel) and keeps it as this run's
-# artifact. Nothing is published.
+# Builds the macOS release archive (universal loupe-term and ad-hoc signed Loupe.app menu bar app
+# for Apple silicon and Intel) and keeps it as this run's artifact. Nothing is published.
 on:
   workflow_dispatch:
 

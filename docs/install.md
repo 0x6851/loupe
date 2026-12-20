@@ -6,7 +6,7 @@ local database.
 | System | Status | How |
 | --- | --- | --- |
 | Linux, x86-64 or ARM | Supported | [release archive](#linux-from-a-release) or [source](#linux-from-source) |
-| macOS 11 or later, Apple silicon or Intel | Preview | [release archive](#macos-preview), no installer yet |
+| macOS 11 or later, Apple silicon or Intel | Preview | [release archive](#macos-preview) (`loupe-term` + `Loupe.app`), no installer yet |
 | Windows 10 or 11, x86-64 or ARM | Preview | [release zip](#windows-preview) or [source](#windows-from-source) |
 | Omarchy bar widget | Omarchy only | [plugin](#the-omarchy-bar-widget) |
 
@@ -89,19 +89,30 @@ curl -fLO "https://github.com/0xBreadguy/loupe/releases/download/v$v/$f.tar.gz" 
 ```
 
 One archive runs on Apple silicon and Intel Macs, on macOS 11 or later, with
-nothing else to install. Drop `--demo` to see your own agents. To keep it, copy
-the program somewhere on your `PATH`:
+nothing else to install. It contains both the terminal dashboard (`loupe-term`)
+and the menu bar watcher (`Loupe.app`). Drop `--demo` to see your own agents, or
+launch the menu bar watcher with `open "$f/Loupe.app"` (or
+`"$f/loupe-term" --menubar`; pass `--calm` to turn off needs-you notifications).
+To keep them, copy `loupe-term` somewhere on your `PATH` and copy `Loupe.app`
+to `~/Applications` or `/Applications`:
 
 ```sh
-mkdir -p ~/.local/bin && cp "$f/loupe-term" ~/.local/bin/loupe
+mkdir -p ~/.local/bin ~/Applications &&
+  cp "$f/loupe-term" ~/.local/bin/loupe &&
+  cp -R "$f/Loupe.app" ~/Applications/
 ```
 
-It's a preview. The program builds and passes its tests on a Mac, but it hasn't
-been checked window by window in Mac terminals the way the Linux build has.
-There's no installer, no `--window`, no menu bar item and no usage-limit meter
-on macOS yet, and it doesn't follow the thread you have open in T3. It also
-isn't signed by an Apple developer account, so download it with `curl` as
-above: macOS may block a copy downloaded with a browser.
+Once `Loupe.app` is in `~/Applications` or `/Applications` (or beside
+`loupe-term`), `loupe --menubar` launches it detached and forwards `--db`,
+`--interval`, and `--calm`.
+
+It's a preview. The dashboard and menu bar app build and pass their tests on a
+Mac, though the terminal dashboard hasn't been checked window by window in Mac
+terminals the way the Linux build has. There's no installer, no `--window`, and
+no usage-limit meter on macOS yet, and it doesn't follow the thread you have
+open in T3. Both binaries are signed ad hoc, not by an Apple developer account,
+so download the archive with `curl` as above: macOS may block a copy downloaded
+with a browser.
 
 
 ## Windows (preview)
