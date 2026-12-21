@@ -2282,7 +2282,8 @@ mod cache {
                         self.runless.insert(Arc::clone(&row.owner), set);
                     }
                 }
-                if self.item_visible(&row.owner, &v.kind, run) {
+                // The run id as stored: a blank one is not the reference's `run_id IS NULL`.
+                if self.item_visible(&row.owner, &v.kind, v.run_id.as_deref()) {
                     if maintain_prefix {
                         self.insert_item(row);
                     } else if !self.item_ids.contains(&row.id) {

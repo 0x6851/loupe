@@ -3,7 +3,7 @@ use std::sync::Arc;
 use support::Db;
 use loupe_core::{
     live::{FallbackReason, Reader, Served},
-    model::{Changed, Snapshot},
+    model::{Changed, Item, Snapshot},
     source,
 };
 const NOW: f64 = 1_794_484_800_000.;
@@ -645,7 +645,11 @@ fn tied_cap_cuts_keep_the_first_rows() {
     poll(&mut r, &db, NOW, &mut prev);
     let tx = db.db.transaction().unwrap();
     for i in 0..8200 {
-        tx.execute("INSERT INTO orchestration_v2_projection_turn_items(turn_item_id,thread_id,ordinal,type,status,updated_at,payload_json) VALUES(?,?,0,'command_execution','failed','2026-11-12T12:00:00.000Z',?)", rusqlite::params![format!("i{i}"), if i%2==0 {"b"} else {"a"}, format!(r#"{{"input":"command {i}"}}"#)]).unwrap();
+        // Uneven owners and one failure just past the events' cap, so that keeping the last
+        // rows instead of the first would show in every number below.
+        let owner = if i < 5000 { "b" } else { "a" };
+        let status = if i == 8000 { "failed" } else { "completed" };
+        tx.execute("INSERT INTO orchestration_v2_projection_turn_items(turn_item_id,thread_id,ordinal,type,status,updated_at,payload_json) VALUES(?,?,0,'command_execution',?,'2026-11-12T12:00:00.000Z',?)", rusqlite::params![format!("i{i}"), owner, status, format!(r#"{{"input":"command {i}"}}"#)]).unwrap();
     }
     tx.commit().unwrap();
     db.write("a", 2);
@@ -653,19 +657,69 @@ fn tied_cap_cuts_keep_the_first_rows() {
     let u = poll(&mut r, &db, NOW, &mut prev);
     assert_eq!(u.served, Served::Incremental, "{:?}", u.counters.fallback_reason);
     assert_eq!(u.counters.rows_read, u.counters.cache_rows_read);
-    // Every stamp and ordinal ties, so both caps keep the lowest rowids: b and a in turn.
-    let kept = |s: &Snapshot, id: &str| {
-        let agent = s.agents.iter().find(|a| a.id == id).unwrap();
-        (agent.items.len(), agent.events.len())
+    // Every stamp and ordinal ties, so both caps keep the lowest rowids: 3,000 items, all of
+    // them b's, and 8,000 events, which leaves the failure out.
+    let kept = |s: &Snapshot| {
+        let of = |id: &str| {
+            let agent = s.agents.iter().find(|a| a.id == id).unwrap();
+            (agent.items.len(), agent.events.len())
+        };
+        let b = s.agents.iter().find(|a| a.id == "b").unwrap();
+        let edge = |item: Option<&Item>| item.map_or(String::new(), |i| i.command.clone());
+        let failed = s.agents.iter().flat_map(|a| &a.events).filter(|e| e.failed).count();
+        (of("b"), of("a"), edge(b.items.first()), edge(b.items.last()), failed)
     };
-    assert_eq!((kept(&u.snapshot, "a"), kept(&u.snapshot, "b")), ((1500, 4000), (1500, 4000)));
+    let first = ((3000, 5000), (0, 3000), "command 0".to_owned(), "command 2999".to_owned(), 0);
+    assert_eq!(kept(&u.snapshot), first);
     // An index that already holds the cap's columns changes the plan, not the cut.
     db.db.execute_batch("CREATE INDEX alternate_items ON orchestration_v2_projection_turn_items(thread_id,updated_at DESC,ordinal DESC)").unwrap();
     assert_eq!(poll(&mut r, &db, NOW, &mut prev).served, Served::Full);
     db.write("b", 4);
     let u = poll(&mut r, &db, NOW, &mut prev);
     assert_eq!(u.served, Served::Incremental, "{:?}", u.counters.fallback_reason);
-    assert_eq!((kept(&u.snapshot, "a"), kept(&u.snapshot, "b")), ((1500, 4000), (1500, 4000)));
+    assert_eq!(kept(&u.snapshot), first);
+}
+
+/// T3 doesn't allow a blank run id. The reference reads `run_id IS NULL`, so such a row is no
+/// item there, and must not take another agent's place under the cap here.
+#[test]
+fn a_blank_run_id_takes_no_place_under_the_item_cap() {
+    let mut db = Db::new();
+    db.write("runless", 0);
+    db.write("busy", 1);
+    db.db.execute("INSERT INTO orchestration_v2_projection_runs(run_id,thread_id,ordinal,provider,status,requested_at,payload_json) VALUES('run','busy',1,'codex','running','2026-11-12T11:58:00.000Z','{\"id\":\"run\",\"threadId\":\"busy\",\"status\":\"running\",\"provider\":\"codex\"}')", []).unwrap();
+    let add = |db: &Db, id: &str, thread: &str, run: Option<&str>, status: &str, updated: &str| {
+        db.db.execute("INSERT INTO orchestration_v2_projection_turn_items(turn_item_id,thread_id,run_id,ordinal,type,status,updated_at,payload_json) VALUES(?1,?2,?3,0,'command_execution',?4,?5,json_object('input',?1))", rusqlite::params![id, thread, run, status, updated]).unwrap();
+    };
+    // Exactly the cap: 2,999 newer runless commands, then the one `busy` is running.
+    db.db.execute_batch("BEGIN").unwrap();
+    for i in 0..2999 {
+        add(&db, &format!("i{i}"), "runless", None, "completed", "2026-11-12T11:59:00.000Z");
+    }
+    db.db.execute_batch("COMMIT").unwrap();
+    add(&db, "current", "busy", Some("run"), "running", "2026-11-12T11:58:00.000Z");
+    let current = |s: &Snapshot| {
+        let busy = s.agents.iter().find(|a| a.id == "busy").unwrap();
+        busy.now.as_ref().map(|item| item.command.clone())
+    };
+    let mut r = Reader::open(&db.path).unwrap().with_self_check(true);
+    let mut prev = None;
+    let u = poll(&mut r, &db, NOW, &mut prev);
+    assert_eq!(current(&u.snapshot).as_deref(), Some("current"));
+    // One arrives while the reader runs.
+    add(&db, "blank", "runless", Some(""), "completed", "2026-11-12T11:59:30.000Z");
+    db.write("runless", 2);
+    let u = poll(&mut r, &db, NOW, &mut prev);
+    assert_eq!(u.served, Served::Incremental, "{:?}", u.counters.fallback_reason);
+    assert_eq!(current(&u.snapshot).as_deref(), Some("current"));
+    // And one is there when the reader starts, which fills the cache another way.
+    let mut r = Reader::open(&db.path).unwrap().with_self_check(true);
+    let mut prev = None;
+    poll(&mut r, &db, NOW, &mut prev);
+    db.write("busy", 3);
+    let u = poll(&mut r, &db, NOW, &mut prev);
+    assert_eq!(u.served, Served::Incremental, "{:?}", u.counters.fallback_reason);
+    assert_eq!(current(&u.snapshot).as_deref(), Some("current"));
 }
 
 #[test]
