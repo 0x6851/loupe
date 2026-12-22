@@ -704,8 +704,8 @@ fn turn_rows(
     Ok(out)
 }
 
-/// Turn-items skip the generic JSON map and `payload_json`. Payload-derived keys and text are loaded later by rowid
-/// only for selected rows.
+/// Turn-items skip the generic JSON map and `payload_json`. Payload-derived
+/// keys and text are loaded later by rowid only for selected rows.
 fn decode_item_row(
     row: &rusqlite::Row<'_>,
     pool: &mut Pool,
